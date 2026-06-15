@@ -20,13 +20,14 @@ bool SystemTray::Initialize(HINSTANCE instance, const std::wstring& tooltip) {
         return false;
     }
 
-    hwnd_ = CreateWindowW(L"VROverlayTrayClass", L"VROverlay", 0, 0, 0, 0, 0, nullptr, nullptr, instance_, nullptr);
+    hwnd_ = CreateWindowW(
+        L"VROverlayTrayClass", L"VROverlay", 0, 0, 0, 0, 0, nullptr, nullptr, instance_, nullptr);
     if (!hwnd_) {
         log::Error("CreateWindowW failed (GetLastError=%lu)", GetLastError());
         return false;
     }
 
-    nid_.cbSize = sizeof(nid_);
+    nid_.cbSize = sizeof(NOTIFYICONDATAW);
     nid_.hWnd = hwnd_;
     nid_.uID = 1;
     nid_.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
@@ -60,11 +61,14 @@ void SystemTray::Shutdown() {
 
 bool SystemTray::ProcessMessages() {
     MSG msg{};
-    while (PeekMessageW(&msg, hwnd_, 0, 0, PM_REMOVE)) {
+    while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+        if (msg.message == WM_QUIT) {
+            return false;
+        }
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    return msg.message != WM_QUIT;
+    return true;
 }
 
 LRESULT CALLBACK SystemTray::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
@@ -72,7 +76,8 @@ LRESULT CALLBACK SystemTray::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM 
         return DefWindowProcW(hwnd, msg, wparam, lparam);
     }
     if (msg == WM_TRAYICON) {
-        if (lparam == WM_RBUTTONUP) {
+        const UINT event = LOWORD(lparam);
+        if (event == WM_RBUTTONUP || event == WM_CONTEXTMENU) {
             g_tray->ShowContextMenu();
         }
         return 0;
@@ -90,6 +95,9 @@ LRESULT CALLBACK SystemTray::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM 
 
 void SystemTray::ShowContextMenu() {
     HMENU menu = CreatePopupMenu();
+    if (!menu) {
+        return;
+    }
     AppendMenuW(menu, MF_STRING, CMD_TOGGLE_HUD, L"Toggle Wrist HUD");
     AppendMenuW(menu, MF_STRING, CMD_OPACITY_UP, L"Opacity +0.05");
     AppendMenuW(menu, MF_STRING, CMD_OPACITY_DOWN, L"Opacity -0.05");
@@ -99,8 +107,14 @@ void SystemTray::ShowContextMenu() {
     POINT pt{};
     GetCursorPos(&pt);
     SetForegroundWindow(hwnd_);
-    TrackPopupMenu(menu, TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd_, nullptr);
+    const UINT flags = TPM_RIGHTALIGN | TPM_BOTTOMALIGN | TPM_RIGHTBUTTON | TPM_NONOTIFY | TPM_RETURNCMD;
+    const UINT cmd = TrackPopupMenuEx(menu, flags, pt.x, pt.y, hwnd_, nullptr);
     DestroyMenu(menu);
+    PostMessageW(hwnd_, WM_NULL, 0, 0);
+
+    if (cmd != 0 && menu_callback_) {
+        menu_callback_(cmd);
+    }
 }
 
 }  // namespace vro

@@ -29,6 +29,15 @@ namespace {
 
 std::atomic<bool> g_running{true};
 
+BOOL WINAPI ConsoleCtrlHandler(DWORD ctrl_type) {
+    if (ctrl_type == CTRL_C_EVENT || ctrl_type == CTRL_BREAK_EVENT || ctrl_type == CTRL_CLOSE_EVENT) {
+        g_running = false;
+        PostQuitMessage(0);
+        return TRUE;
+    }
+    return FALSE;
+}
+
 void LogFatalAndExit(const wchar_t* message, int code) {
     vro::log::ErrorW(L"%s", message);
     MessageBoxW(nullptr, message, L"VROverlay", MB_ICONERROR);
@@ -186,6 +195,7 @@ namespace vro {
 
 int RunVROverlay(HINSTANCE instance) {
     SetUnhandledExceptionFilter(UnhandledExceptionLogger);
+    SetConsoleCtrlHandler(ConsoleCtrlHandler, TRUE);
 
     vro::log::Info("VROverlay starting (SIMD tier: %s)", vro::simd::ActiveTierName());
     LogStartupBanner();
@@ -270,7 +280,7 @@ int RunVROverlay(HINSTANCE instance) {
             L"System tray initialization failed. Check notification area settings.",
             1);
     }
-    vro::log::Info("VROverlay ready. Right-click the tray icon for controls.");
+    vro::log::Info("VROverlay ready. Right-click tray icon for menu, or press Ctrl+C to exit.");
     tray.SetMenuCallback([&](UINT cmd) {
         if (cmd == vro::SystemTray::CMD_EXIT) {
             g_running = false;

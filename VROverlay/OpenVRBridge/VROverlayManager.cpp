@@ -122,9 +122,9 @@ vr::HmdMatrix34_t VROverlayManager::MakeHeadAnchoredTransform(const OverlayConfi
 vr::HmdMatrix34_t VROverlayManager::MakeLeftWristTransform() const {
     vr::HmdMatrix34_t wrist{};
     wrist.m[0][0] = 0.0f;
-    wrist.m[0][2] = 1.0f;
+    wrist.m[0][2] = -1.0f;
     wrist.m[1][1] = 1.0f;
-    wrist.m[2][0] = 1.0f;
+    wrist.m[2][0] = -1.0f;
     wrist.m[2][2] = 0.0f;
     wrist.m[0][3] = 0.02f;
     wrist.m[1][3] = -0.02f;
@@ -136,21 +136,17 @@ vr::HmdMatrix34_t VROverlayManager::MakeRightHandDorsalTransform() const {
     vr::HmdMatrix34_t hand{};
     hand.m[0][2] = 1.0f;
     hand.m[1][1] = 1.0f;
-    hand.m[2][0] = -1.0f;
-    hand.m[0][3] = 0.0f;
-    hand.m[1][3] = 0.0f;
-    hand.m[2][3] = -0.025f;
+    hand.m[2][0] = 1.0f;
+    hand.m[2][3] = -0.03f;
     return hand;
 }
 
 vr::HmdMatrix34_t VROverlayManager::MakeRightHandPalmTransform() const {
     vr::HmdMatrix34_t hand{};
-    hand.m[0][2] = 1.0f;
+    hand.m[0][2] = -1.0f;
     hand.m[1][1] = 1.0f;
-    hand.m[2][0] = 1.0f;
-    hand.m[0][3] = 0.0f;
-    hand.m[1][3] = 0.0f;
-    hand.m[2][3] = 0.025f;
+    hand.m[2][0] = -1.0f;
+    hand.m[2][3] = 0.03f;
     return hand;
 }
 
@@ -186,14 +182,21 @@ bool VROverlayManager::CreateOverlays(const std::vector<OverlayConfig>& configs)
         }
         overlay->SetOverlayWidthInMeters(ov.handle, cfg.width_meters);
         overlay->SetOverlayAlpha(ov.handle, cfg.opacity);
-        const uint32_t right = FindRightController();
-        if (cfg.hand_attach != HandAttachMode::None && right != vr::k_unTrackedDeviceIndexInvalid) {
-            const auto transform = HandAttachTransform(cfg.hand_attach);
-            overlay->SetOverlayTransformTrackedDeviceRelative(ov.handle, right, &transform);
-            log::InfoW(
-                L"OpenVR: overlay '%s' attached to right hand (%s)",
-                cfg.name.c_str(),
-                cfg.hand_attach == HandAttachMode::RightDorsal ? L"dorsal" : L"palm");
+        if (cfg.hand_attach != HandAttachMode::None) {
+            const uint32_t right = FindRightController();
+            if (right != vr::k_unTrackedDeviceIndexInvalid) {
+                right_controller_ = right;
+                const auto transform = HandAttachTransform(cfg.hand_attach);
+                overlay->SetOverlayTransformTrackedDeviceRelative(ov.handle, right, &transform);
+                log::InfoW(
+                    L"OpenVR: overlay '%s' attached to right hand (%s)",
+                    cfg.name.c_str(),
+                    cfg.hand_attach == HandAttachMode::RightDorsal ? L"dorsal" : L"palm");
+            } else {
+                log::WarnW(
+                    L"OpenVR: overlay '%s' waiting for right controller",
+                    cfg.name.c_str());
+            }
         } else {
             const auto transform = MakeHeadAnchoredTransform(cfg);
             overlay->SetOverlayTransformAbsolute(ov.handle, vr::TrackingUniverseStanding, &transform);
@@ -255,26 +258,30 @@ void VROverlayManager::UpdateTrackingTransforms() {
     }
 
     auto* overlay = vr::VROverlay();
-    const uint32_t right = FindRightController();
+    uint32_t right = FindRightController();
     if (right != vr::k_unTrackedDeviceIndexInvalid) {
         if (right != right_controller_) {
             log::Info("OpenVR: right controller tracked (index %u)", right);
             right_controller_ = right;
             right_controller_warned_ = false;
         }
+    } else if (right_controller_ != vr::k_unTrackedDeviceIndexInvalid) {
+        right = right_controller_;
     } else if (!right_controller_warned_) {
-        log::Warn("OpenVR: right controller not found; hand-attached overlays use head fallback");
+        log::Warn("OpenVR: right controller not found; hand-attached overlays pending");
         right_controller_warned_ = true;
-        right_controller_ = vr::k_unTrackedDeviceIndexInvalid;
     }
 
     for (auto& ov : overlays_) {
-        if (ov.config.hand_attach != HandAttachMode::None &&
-            right != vr::k_unTrackedDeviceIndexInvalid) {
+        if (ov.config.hand_attach != HandAttachMode::None) {
+            if (right == vr::k_unTrackedDeviceIndexInvalid) {
+                continue;
+            }
             const auto transform = HandAttachTransform(ov.config.hand_attach);
             const auto err = overlay->SetOverlayTransformTrackedDeviceRelative(
                 ov.handle, right, &transform);
             LogOverlayError("SetOverlayTransformTrackedDeviceRelative", err);
+            overlay->ShowOverlay(ov.handle);
         } else {
             const auto transform = MakeHeadAnchoredTransform(ov.config);
             overlay->SetOverlayTransformAbsolute(ov.handle, vr::TrackingUniverseStanding, &transform);

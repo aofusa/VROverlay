@@ -70,9 +70,10 @@ bool VRInputMonitor::Update() {
     }
     pose_warned_ = false;
 
-    // Left controller +X points out of the palm; palm-up aligns that axis with world up.
-    const float palm_up_dot = pose.mDeviceToAbsoluteTracking.m[0][1];
-    const bool flipped = palm_up_dot > 0.5f;
+    const auto& m = pose.mDeviceToAbsoluteTracking;
+    // Left-hand palm normal is typically -X in OpenVR controller space.
+    const float palm_up_dot = -m.m[0][1];
+    const bool flipped = palm_up_dot > 0.45f;
     if (flipped != wrist_flipped_.load()) {
         log::Info(
             "VR input: wrist HUD visibility %s (palm up dot=%.2f)",

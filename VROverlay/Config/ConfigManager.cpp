@@ -174,7 +174,7 @@ AppConfig ConfigManager::CreateDefault() noexcept {
     desktop.name = L"MainDesktop";
     desktop.capture_mode = CaptureMode::DXGI;
     desktop.monitor_index = 0;
-    desktop.width_meters = 0.14f;
+    desktop.width_meters = 0.20f;
     desktop.opacity = 0.85f;
     desktop.pos_x = 0.0f;
     desktop.pos_y = 0.0f;
@@ -186,7 +186,7 @@ AppConfig ConfigManager::CreateDefault() noexcept {
     browser.name = L"BrowserWindow";
     browser.capture_mode = CaptureMode::WGC;
     browser.window_title = L"Firefox";
-    browser.width_meters = 0.12f;
+    browser.width_meters = 0.16f;
     browser.opacity = 0.90f;
     browser.pos_x = 0.5f;
     browser.pos_y = 0.0f;
