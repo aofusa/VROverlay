@@ -95,12 +95,25 @@ void CaptureRouter::RenderThreadProc() {
 
             auto slot = pool_.AcquireOutputSlot();
             if (!slot.texture) {
+                if (o.dxgi) {
+                    o.dxgi->FinishFrame();
+                } else if (o.wgc) {
+                    o.wgc->FinishFrame();
+                }
                 continue;
             }
 
-            if (transparency_.Process(
-                    captured.texture.Get(), slot.texture.Get(), o.opacity,
-                    captured.width, captured.height)) {
+            const bool processed = transparency_.Process(
+                captured.texture.Get(), slot.texture.Get(), o.opacity,
+                captured.width, captured.height);
+
+            if (o.dxgi) {
+                o.dxgi->FinishFrame();
+            } else if (o.wgc) {
+                o.wgc->FinishFrame();
+            }
+
+            if (processed) {
                 RenderedOverlayFrame rf{
                     .overlay_index = i,
                     .processed = slot,
@@ -114,6 +127,8 @@ void CaptureRouter::RenderThreadProc() {
                     rendered_ring_.push(std::move(rf));
                 }
                 any = true;
+            } else {
+                pool_.ReleaseSlot(slot.slot);
             }
         }
         if (!any) {

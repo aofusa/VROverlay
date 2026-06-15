@@ -24,6 +24,14 @@ float OverlayForwardDistance(const OverlayConfig& cfg) {
     return configured > 0.1f ? configured : 1.5f;
 }
 
+void LogOverlayError(const char* action, vr::EVROverlayError err) {
+    if (err == vr::VROverlayError_None) {
+        return;
+    }
+    const char* name = vr::VROverlay() ? vr::VROverlay()->GetOverlayErrorNameFromEnum(err) : "unknown";
+    log::Warn("OpenVR %s failed: %s (%d)", action, name ? name : "unknown", static_cast<int>(err));
+}
+
 }  // namespace
 
 VROverlayManager::VROverlayManager(D3D12Device& device) : device_(device) {
@@ -136,7 +144,11 @@ bool VROverlayManager::CreateOverlays(const std::vector<OverlayConfig>& configs)
         DesktopOverlay ov{.config = cfg};
         const std::string key = "vro.desktop." + std::to_string(overlays_.size());
         const auto display_name = WideToUtf8(cfg.name);
-        if (overlay->CreateOverlay(key.c_str(), display_name.c_str(), &ov.handle) != vr::VROverlayError_None) {
+        const auto create_err =
+            overlay->CreateOverlay(key.c_str(), display_name.c_str(), &ov.handle);
+        if (create_err != vr::VROverlayError_None) {
+            LogOverlayError("CreateOverlay", create_err);
+            log::WarnW(L"OpenVR: failed to create overlay '%s'", cfg.name.c_str());
             continue;
         }
         overlay->SetOverlayWidthInMeters(ov.handle, cfg.width_meters);
@@ -166,8 +178,10 @@ bool VROverlayManager::CreateWristHud(const WristHudConfig& config) {
         return false;
     }
     auto* overlay = vr::VROverlay();
-    if (overlay->CreateOverlay("vro.wrist.hud", "VROverlay Wrist HUD", &wrist_handle_) !=
-        vr::VROverlayError_None) {
+    const auto create_err =
+        overlay->CreateOverlay("vro.wrist.hud", "VROverlay Wrist HUD", &wrist_handle_);
+    if (create_err != vr::VROverlayError_None) {
+        LogOverlayError("CreateWristHud", create_err);
         return false;
     }
     overlay->SetOverlayWidthInMeters(wrist_handle_, config.width_meters);
@@ -197,7 +211,18 @@ void VROverlayManager::UpdateTrackingTransforms() {
 
     const uint32_t left = FindLeftController();
     if (left != vr::k_unTrackedDeviceIndexInvalid) {
-        overlay->SetOverlayTransformTrackedDeviceRelative(wrist_handle_, left, &wrist_transform_);
+        if (left != left_controller_) {
+            log::Info("OpenVR: left controller tracked (index %u)", left);
+            left_controller_ = left;
+            left_controller_warned_ = false;
+        }
+        const auto err = overlay->SetOverlayTransformTrackedDeviceRelative(
+            wrist_handle_, left, &wrist_transform_);
+        LogOverlayError("SetOverlayTransformTrackedDeviceRelative", err);
+    } else if (!left_controller_warned_) {
+        log::Warn("OpenVR: left controller not found; wrist HUD transform not updated");
+        left_controller_warned_ = true;
+        left_controller_ = vr::k_unTrackedDeviceIndexInvalid;
     }
 }
 
@@ -214,7 +239,13 @@ void VROverlayManager::SetOverlayTexture(size_t index, ID3D12Resource* texture, 
         .eType = vr::TextureType_DirectX12,
         .eColorSpace = vr::ColorSpace_Auto};
     auto* overlay = vr::VROverlay();
-    overlay->SetOverlayTexture(overlays_[index].handle, &vr_tex);
+    const auto tex_err = overlay->SetOverlayTexture(overlays_[index].handle, &vr_tex);
+    if (tex_err != vr::VROverlayError_None) {
+        LogOverlayError("SetOverlayTexture", tex_err);
+    } else if (!desktop_texture_logged_) {
+        log::Info("OpenVR: first desktop texture submitted (overlay %zu)", index);
+        desktop_texture_logged_ = true;
+    }
     overlay->SetOverlayAlpha(overlays_[index].handle, opacity);
     overlay->ShowOverlay(overlays_[index].handle);
 }
@@ -253,7 +284,13 @@ void VROverlayManager::UpdateWristHudTexture(ID3D12Resource* texture) {
         .handle = &tex_data,
         .eType = vr::TextureType_DirectX12,
         .eColorSpace = vr::ColorSpace_Auto};
-    vr::VROverlay()->SetOverlayTexture(wrist_handle_, &vr_tex);
+    const auto tex_err = vr::VROverlay()->SetOverlayTexture(wrist_handle_, &vr_tex);
+    if (tex_err != vr::VROverlayError_None) {
+        LogOverlayError("SetWristHudTexture", tex_err);
+    } else if (!wrist_texture_logged_) {
+        log::Info("OpenVR: first wrist HUD texture submitted");
+        wrist_texture_logged_ = true;
+    }
     if (wrist_visible_) {
         vr::VROverlay()->ShowOverlay(wrist_handle_);
     }

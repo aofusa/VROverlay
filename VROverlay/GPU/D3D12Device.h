@@ -32,6 +32,8 @@ public:
     [[nodiscard]] ID3D12CommandQueue* ComputeQueue() const noexcept { return compute_queue_.Get(); }
     [[nodiscard]] D3D12MA::Allocator* Allocator() const noexcept { return allocator_; }
     [[nodiscard]] DXGI_ADAPTER_DESC1 AdapterDesc() const noexcept { return adapter_desc_; }
+    [[nodiscard]] IDXGIAdapter1* Adapter() const noexcept { return adapter_.Get(); }
+    [[nodiscard]] LUID AdapterLuid() const noexcept { return adapter_desc_.AdapterLuid; }
 
     bool OpenSharedResourceFromDxgi(
         IDXGIResource* resource,

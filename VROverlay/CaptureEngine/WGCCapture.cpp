@@ -1,4 +1,5 @@
 #include "CaptureEngine/WGCCapture.h"
+#include "include/ConsoleLog.h"
 #include "include/ThreadAffinity.h"
 
 #include <d3d11.h>
@@ -64,7 +65,13 @@ void WGCCapture::Stop() {
     if (thread_.joinable()) {
         thread_.join();
     }
+    FinishFrame();
+    bridge_.Shutdown();
     frame_ring_.clear();
+}
+
+void WGCCapture::FinishFrame() {
+    bridge_.EndD3D12Access();
 }
 
 void WGCCapture::CaptureThreadProc(std::wstring window_title) {
@@ -75,6 +82,7 @@ void WGCCapture::CaptureThreadProc(std::wstring window_title) {
 
     const HWND hwnd = FindWindowByTitle(window_title);
     if (!hwnd) {
+        log::WarnW(L"WGC capture: window not found (%s)", window_title.c_str());
         running_ = false;
         return;
     }
@@ -83,20 +91,23 @@ void WGCCapture::CaptureThreadProc(std::wstring window_title) {
     Microsoft::WRL::ComPtr<ID3D11DeviceContext> d3d11_ctx;
     D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
     if (FAILED(D3D11CreateDevice(
-            nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            device_.Adapter(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
             levels, 2, D3D11_SDK_VERSION, &d3d11_device, nullptr, &d3d11_ctx))) {
+        log::Error("WGC capture: D3D11CreateDevice failed");
         running_ = false;
         return;
     }
 
     Microsoft::WRL::ComPtr<IDXGIDevice> dxgi_device;
     if (FAILED(d3d11_device.As(&dxgi_device))) {
+        log::Error("WGC capture: IDXGIDevice unavailable");
         running_ = false;
         return;
     }
 
     winrt::com_ptr<::IInspectable> d3d_inspectable;
     if (FAILED(CreateDirect3D11DeviceFromDXGIDevice(dxgi_device.Get(), d3d_inspectable.put()))) {
+        log::Error("WGC capture: CreateDirect3D11DeviceFromDXGIDevice failed");
         running_ = false;
         return;
     }
@@ -106,6 +117,7 @@ void WGCCapture::CaptureThreadProc(std::wstring window_title) {
     GraphicsCaptureItem item{nullptr};
     interop->CreateForWindow(hwnd, guid_of<GraphicsCaptureItem>(), put_abi(item));
     if (!item) {
+        log::ErrorW(L"WGC capture: GraphicsCaptureItem creation failed (%s)", window_title.c_str());
         running_ = false;
         return;
     }
@@ -120,6 +132,20 @@ void WGCCapture::CaptureThreadProc(std::wstring window_title) {
     auto session = pool.CreateCaptureSession(item);
     session.IsCursorCaptureEnabled(false);
     session.StartCapture();
+    log::InfoW(L"WGC capture: started for window %s (%dx%d)", window_title.c_str(), size.Width, size.Height);
+
+    if (!bridge_.EnsureSize(
+            device_, d3d11_device.Get(), d3d11_ctx.Get(),
+            static_cast<uint32_t>(size.Width), static_cast<uint32_t>(size.Height))) {
+        log::Error("WGC capture: shared bridge initialization failed");
+        running_ = false;
+        session.Close();
+        pool.Close();
+        return;
+    }
+
+    uint64_t frames_copied = 0;
+    uint64_t frames_failed = 0;
 
     while (running_.load(std::memory_order_relaxed)) {
         const auto frame = pool.TryGetNextFrame();
@@ -136,15 +162,9 @@ void WGCCapture::CaptureThreadProc(std::wstring window_title) {
             continue;
         }
 
-        Microsoft::WRL::ComPtr<IDXGIResource> dxgi_res;
-        if (FAILED(d3d11_tex.As(&dxgi_res))) {
-            continue;
-        }
-
-        Microsoft::WRL::ComPtr<ID3D12Resource> tex;
-        if (device_.OpenSharedResourceFromDxgi(dxgi_res.Get(), tex)) {
+        if (bridge_.CopyFrom(d3d11_tex.Get())) {
             CapturedFrame cf{
-                .texture = tex,
+                .texture = bridge_.D3D12Texture(),
                 .present_time = 0,
                 .width = static_cast<uint32_t>(size.Width),
                 .height = static_cast<uint32_t>(size.Height)};
@@ -153,7 +173,20 @@ void WGCCapture::CaptureThreadProc(std::wstring window_title) {
                 static_cast<void>(frame_ring_.pop(discard));
                 static_cast<void>(frame_ring_.push(std::move(cf)));
             }
+            ++frames_copied;
+            if (frames_copied == 1) {
+                log::InfoW(L"WGC capture: first frame bridged to D3D12 (%s)", window_title.c_str());
+            }
+        } else {
+            ++frames_failed;
+            if (frames_failed == 1) {
+                log::WarnW(L"WGC capture: D3D11->D3D12 bridge copy failed (%s)", window_title.c_str());
+            }
         }
+    }
+
+    if (frames_copied == 0) {
+        log::WarnW(L"WGC capture: thread exiting with zero successful frames (%s)", window_title.c_str());
     }
 
     session.Close();

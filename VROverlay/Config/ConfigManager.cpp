@@ -177,7 +177,7 @@ AppConfig ConfigManager::CreateDefault() noexcept {
     desktop.width_meters = 1.5f;
     desktop.opacity = 0.85f;
     desktop.pos_x = 0.0f;
-    desktop.pos_y = 1.5f;
+    desktop.pos_y = 0.0f;
     desktop.pos_z = -1.5f;
     cfg.overlays.push_back(desktop);
 
@@ -188,7 +188,7 @@ AppConfig ConfigManager::CreateDefault() noexcept {
     browser.width_meters = 1.2f;
     browser.opacity = 0.90f;
     browser.pos_x = 0.5f;
-    browser.pos_y = 1.5f;
+    browser.pos_y = 0.0f;
     browser.pos_z = -1.5f;
     cfg.overlays.push_back(browser);
 

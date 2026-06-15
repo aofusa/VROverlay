@@ -21,6 +21,7 @@ int test_default_config() {
     failed += expect(cfg.overlays.size() == 2, "default overlay count");
     failed += expect(cfg.overlays[0].name == L"MainDesktop", "default desktop name");
     failed += expect(cfg.overlays[0].opacity == 0.85f, "default desktop opacity");
+    failed += expect(cfg.overlays[0].pos_y == 0.0f, "default desktop pos_y");
     failed += expect(cfg.overlays[1].capture_mode == vro::CaptureMode::WGC, "default wgc mode");
     failed += expect(cfg.wrist_hud.enabled, "default wrist hud enabled");
     failed += expect(cfg.wrist_hud.flip_to_show, "default flip to show");

@@ -112,6 +112,13 @@ void InfoW(const wchar_t* fmt, ...) noexcept {
     va_end(args);
 }
 
+void WarnW(const wchar_t* fmt, ...) noexcept {
+    std::va_list args;
+    va_start(args, fmt);
+    VPrintW(stdout, "WARN", fmt, args);
+    va_end(args);
+}
+
 void ErrorW(const wchar_t* fmt, ...) noexcept {
     std::va_list args;
     va_start(args, fmt);

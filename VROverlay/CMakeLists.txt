@@ -104,6 +104,7 @@ set(SOURCES
     CaptureEngine/DXGICapture.cpp
     CaptureEngine/WGCCapture.cpp
     CaptureEngine/CaptureRouter.cpp
+    GPU/D3D11SharedBridge.cpp
     GPU/D3D12Device.cpp
     GPU/ResourcePool.cpp
     GPU/ShaderCompiler.cpp

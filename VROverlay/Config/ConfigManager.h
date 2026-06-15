@@ -18,7 +18,7 @@ struct OverlayConfig {
     float width_meters = 1.5f;
     float opacity = 1.0f;
     float pos_x = 0.0f;
-    float pos_y = 1.5f;
+    float pos_y = 0.0f;
     float pos_z = -1.5f;
 };
 

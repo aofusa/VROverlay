@@ -1,5 +1,6 @@
 #pragma once
 
+#include "GPU/D3D11SharedBridge.h"
 #include "GPU/D3D12Device.h"
 #include "include/LockFreeRingBuffer.h"
 
@@ -25,6 +26,7 @@ public:
 
     bool Start(uint32_t monitor_index);
     void Stop();
+    void FinishFrame();
 
     [[nodiscard]] bool IsRunning() const noexcept { return running_.load(); }
     [[nodiscard]] LockFreeRingBuffer<CapturedFrame, 8>& FrameBuffer() noexcept { return frame_ring_; }
@@ -33,6 +35,7 @@ private:
     void CaptureThreadProc(uint32_t monitor_index);
 
     D3D12Device& device_;
+    D3D11SharedBridge bridge_;
     std::atomic<bool> running_{false};
     std::thread thread_;
     LockFreeRingBuffer<CapturedFrame, 8> frame_ring_;

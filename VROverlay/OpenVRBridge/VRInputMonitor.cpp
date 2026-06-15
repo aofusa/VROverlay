@@ -1,4 +1,5 @@
 #include "OpenVRBridge/VRInputMonitor.h"
+#include "include/ConsoleLog.h"
 
 #include <array>
 
@@ -38,7 +39,21 @@ bool VRInputMonitor::Update() {
 
     const uint32_t left = FindLeftController();
     if (left == vr::k_unTrackedDeviceIndexInvalid) {
+        if (left_controller_ != vr::k_unTrackedDeviceIndexInvalid) {
+            log::Warn("VR input: left controller lost");
+        } else if (!left_warned_) {
+            log::Warn("VR input: left controller not assigned");
+            left_warned_ = true;
+        }
+        left_controller_ = vr::k_unTrackedDeviceIndexInvalid;
+        wrist_flipped_ = false;
         return false;
+    }
+
+    if (left != left_controller_) {
+        log::Info("VR input: left controller index %u", left);
+        left_controller_ = left;
+        left_warned_ = false;
     }
 
     std::array<vr::TrackedDevicePose_t, vr::k_unMaxTrackedDeviceCount> poses{};
@@ -47,11 +62,20 @@ bool VRInputMonitor::Update() {
         vr::k_unMaxTrackedDeviceCount);
     const auto& pose = poses[left];
     if (!pose.bPoseIsValid) {
+        if (!pose_warned_) {
+            log::Warn("VR input: left controller pose invalid");
+            pose_warned_ = true;
+        }
         return false;
     }
+    pose_warned_ = false;
 
     const float up_y = pose.mDeviceToAbsoluteTracking.m[1][1];
-    wrist_flipped_ = up_y > 0.5f;
+    const bool flipped = up_y > 0.5f;
+    if (flipped != wrist_flipped_.load()) {
+        log::Info("VR input: wrist HUD visibility %s (palm up=%s)", flipped ? "show" : "hide", flipped ? "yes" : "no");
+    }
+    wrist_flipped_ = flipped;
     return true;
 }
 

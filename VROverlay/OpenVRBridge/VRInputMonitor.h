@@ -17,6 +17,9 @@ public:
 private:
     std::atomic<bool> wrist_flipped_{false};
     std::atomic<bool> available_{false};
+    uint32_t left_controller_ = vr::k_unTrackedDeviceIndexInvalid;
+    bool left_warned_ = false;
+    bool pose_warned_ = false;
 };
 
 }  // namespace vro

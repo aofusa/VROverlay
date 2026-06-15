@@ -53,6 +53,10 @@ private:
     vr::VROverlayHandle_t wrist_handle_ = vr::k_ulOverlayHandleInvalid;
     vr::HmdMatrix34_t wrist_transform_{};
     bool wrist_visible_ = false;
+    uint32_t left_controller_ = vr::k_unTrackedDeviceIndexInvalid;
+    bool left_controller_warned_ = false;
+    bool desktop_texture_logged_ = false;
+    bool wrist_texture_logged_ = false;
     std::atomic<bool> available_{false};
     std::atomic<bool> running_{false};
     std::thread event_thread_;
