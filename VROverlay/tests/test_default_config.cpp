@@ -25,6 +25,7 @@ int test_default_config() {
         cfg.overlays[0].hand_attach == vro::HandAttachMode::RightPalm,
         "default desktop right palm");
     failed += expect(cfg.overlays[0].pos_y == 0.0f, "default desktop pos_y");
+    failed += expect(cfg.overlays[0].pos_z == 0.0f, "default desktop pos_z");
     failed += expect(cfg.wrist_hud.enabled, "default wrist hud enabled");
     failed += expect(!cfg.general.debug_always_show_hand_overlays, "default debug always show off");
 

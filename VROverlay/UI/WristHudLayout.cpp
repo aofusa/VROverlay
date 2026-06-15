@@ -82,6 +82,7 @@ WristHudModel BuildWristHudModel(
     const OverlayController& controller,
     const std::wstring& overlay_name,
     size_t selected_overlay,
+    bool hud_enabled,
     bool show_battery,
     bool show_time) {
     WristHudModel model;
@@ -105,9 +106,11 @@ WristHudModel BuildWristHudModel(
 
     model.lines.push_back({OverlayShortName(overlay_name)});
 
-    const std::wstring vis = state.visible ? L"[V] ON " : L"[V] OFF";
+    const std::wstring vis = state.visible ? L"[V] ON" : L"[V] OFF";
+    model.lines.push_back({vis});
+
     const std::wstring attach = std::wstring(L"[A] ") + HandAttachToString(state.attach);
-    model.lines.push_back({vis + L" " + attach});
+    model.lines.push_back({attach});
 
     wchar_t opacity_line[24]{};
     const int opacity_pct = static_cast<int>(state.opacity * 100.0f + 0.5f);
@@ -117,10 +120,16 @@ WristHudModel BuildWristHudModel(
     const std::wstring grab = state.grab_active ? L"[G] MOVE ON" : L"[G] MOVE OFF";
     model.lines.push_back({grab});
 
+    const std::wstring hud = hud_enabled ? L"[H] HUD ON" : L"[H] HUD OFF";
+    model.lines.push_back({hud});
+
+    model.lines.push_back({L"TRIG TAP GRIP DRAG"});
+
     constexpr float left = 0.04f;
     constexpr float right = 0.96f;
-    constexpr float row_h = 0.11f;
-    float row = 0.52f;
+    constexpr float row_h = 0.10f;
+    constexpr float panel_top = 0.42f;
+    float row = panel_top;
     AddButtonRegion(model, HudButton::ToggleVisible, left, row, right, row + row_h);
     row += row_h;
     AddButtonRegion(model, HudButton::CycleAttach, left, row, right, row + row_h);
@@ -129,6 +138,8 @@ WristHudModel BuildWristHudModel(
     AddButtonRegion(model, HudButton::OpacityUp, 0.52f, row, right, row + row_h);
     row += row_h;
     AddButtonRegion(model, HudButton::BeginGrab, left, row, right, row + row_h);
+    row += row_h;
+    AddButtonRegion(model, HudButton::ToggleHud, left, row, right, row + row_h);
 
     return model;
 }

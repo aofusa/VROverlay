@@ -18,6 +18,7 @@ enum class HudButton {
     OpacityDown,
     CycleAttach,
     BeginGrab,
+    ToggleHud,
 };
 
 struct HudButtonRegion {
@@ -41,6 +42,7 @@ struct WristHudModel {
     const OverlayController& controller,
     const std::wstring& overlay_name,
     size_t selected_overlay,
+    bool hud_enabled,
     bool show_battery,
     bool show_time);
 [[nodiscard]] HudButton HitTestHudButton(const WristHudModel& model, float u, float v) noexcept;

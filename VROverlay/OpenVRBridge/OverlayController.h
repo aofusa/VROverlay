@@ -37,6 +37,8 @@ public:
     void ApplyGrabDelta(size_t index, float dx, float dy, float dz) noexcept;
     void SyncToConfig(size_t index, OverlayConfig& config) const noexcept;
 
+    static void ApplyAttachPlacementDefaults(OverlayRuntimeState& state) noexcept;
+
 private:
     std::vector<OverlayRuntimeState> states_;
 };

@@ -169,10 +169,15 @@ vr::HmdMatrix34_t VROverlayManager::MakeLeftHandPalmTransform() const {
 }
 
 vr::HmdMatrix34_t VROverlayManager::MakeRightHandPalmTransform() const {
-    vr::HmdMatrix34_t hand = MakeLeftWristTransform();
-    hand.m[0][3] = -hand.m[0][3];
-    hand.m[1][3] = -hand.m[1][3];
-    hand.m[2][3] = -hand.m[2][3];
+    vr::HmdMatrix34_t hand{};
+    hand.m[0][0] = -1.0f;
+    hand.m[1][1] = 0.0f;
+    hand.m[1][2] = 1.0f;
+    hand.m[2][1] = -1.0f;
+    hand.m[2][2] = 0.0f;
+    hand.m[0][3] = -0.05f;
+    hand.m[1][3] = -0.03f;
+    hand.m[2][3] = 0.02f;
     return hand;
 }
 
@@ -341,8 +346,10 @@ void VROverlayManager::ApplyOverlayTransform(
     ov.config.visible = state.visible;
     ov.config.opacity = state.opacity;
     ov.config.hand_attach = state.attach;
+    ov.config.width_meters = WidthForAttachMode(state.attach);
 
     auto* overlay = vr::VROverlay();
+    overlay->SetOverlayWidthInMeters(ov.handle, ov.config.width_meters);
     if (!state.visible) {
         overlay->HideOverlay(ov.handle);
         return;

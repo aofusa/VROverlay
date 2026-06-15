@@ -5,6 +5,51 @@
 #include <algorithm>
 
 namespace vro {
+namespace {
+
+bool UsesHandController(HandAttachMode mode) noexcept {
+    return HandAttachUsesLeftController(mode) || HandAttachUsesRightController(mode);
+}
+
+void NormalizeLegacyHandOffsets(OverlayRuntimeState& state) noexcept {
+    if (!UsesHandController(state.attach)) {
+        return;
+    }
+    const bool legacy_head_distance =
+        state.attach_offset_x == 0.0f && state.attach_offset_y == 0.0f &&
+        state.attach_offset_z <= -1.0f;
+    if (legacy_head_distance) {
+        state.attach_offset_z = 0.0f;
+    }
+}
+
+}  // namespace
+
+void OverlayController::ApplyAttachPlacementDefaults(OverlayRuntimeState& state) noexcept {
+    switch (state.attach) {
+        case HandAttachMode::None:
+            state.attach_offset_x = 0.0f;
+            state.attach_offset_y = 1.5f;
+            state.attach_offset_z = -1.5f;
+            break;
+        case HandAttachMode::WorldFixed:
+            if (!state.has_custom_world) {
+                state.world_x = 0.0f;
+                state.world_y = 1.2f;
+                state.world_z = -1.5f;
+            }
+            state.has_custom_world = true;
+            break;
+        case HandAttachMode::RightPalm:
+        case HandAttachMode::RightDorsal:
+        case HandAttachMode::LeftPalm:
+        case HandAttachMode::LeftDorsal:
+            state.attach_offset_x = 0.0f;
+            state.attach_offset_y = 0.0f;
+            state.attach_offset_z = 0.0f;
+            break;
+    }
+}
 
 void OverlayController::Configure(const std::vector<OverlayConfig>& configs) {
     states_.clear();
@@ -21,6 +66,7 @@ void OverlayController::Configure(const std::vector<OverlayConfig>& configs) {
             .world_y = cfg.has_custom_placement ? cfg.place_y : cfg.pos_y,
             .world_z = cfg.has_custom_placement ? cfg.place_z : cfg.pos_z,
             .has_custom_world = cfg.has_custom_placement || HandAttachIsWorldFixed(cfg.hand_attach)};
+        NormalizeLegacyHandOffsets(state);
         states_.push_back(state);
     }
 }
@@ -60,9 +106,7 @@ void OverlayController::CycleAttachMode(size_t index) noexcept {
         return;
     }
     states_[index].attach = CycleHandAttachMode(states_[index].attach);
-    if (HandAttachIsWorldFixed(states_[index].attach)) {
-        states_[index].has_custom_world = true;
-    }
+    ApplyAttachPlacementDefaults(states_[index]);
 }
 
 void OverlayController::BeginGrab(size_t index) noexcept {
@@ -108,6 +152,7 @@ void OverlayController::SyncToConfig(size_t index, OverlayConfig& config) const 
     config.pos_x = state.attach_offset_x;
     config.pos_y = state.attach_offset_y;
     config.pos_z = state.attach_offset_z;
+    config.width_meters = WidthForAttachMode(state.attach);
     if (state.has_custom_world) {
         config.place_x = state.world_x;
         config.place_y = state.world_y;

@@ -33,14 +33,18 @@ int test_wrist_hud_layout() {
 
     vro::ClockState clock{.time_hhmm = L"12:34"};
     const auto model = vro::BuildWristHudModel(
-        clock, battery, controller, L"MainDesktop", 0, true, true);
+        clock, battery, controller, L"MainDesktop", 0, true, true, true);
 
     failed += expect(!model.lines.empty(), "hud lines");
     failed += expect(model.lines[0].text == L"12:34", "clock line");
     failed += expect(!model.buttons.empty(), "hud buttons");
+    failed += expect(model.lines.back().text == L"TRIG TAP GRIP DRAG", "hud help line");
 
-    const auto hit = vro::HitTestHudButton(model, 0.5f, 0.56f);
-    failed += expect(hit == vro::HudButton::ToggleVisible, "toggle hit region");
+    const auto hit_visible = vro::HitTestHudButton(model, 0.5f, 0.46f);
+    failed += expect(hit_visible == vro::HudButton::ToggleVisible, "toggle hit region");
+
+    const auto hit_hud = vro::HitTestHudButton(model, 0.5f, 0.86f);
+    failed += expect(hit_hud == vro::HudButton::ToggleHud, "hud toggle hit region");
 
     failed += expect(vro::IsGlyphSupported(L'M'), "glyph M supported");
     failed += expect(!vro::IsGlyphSupported(L'@'), "glyph @ unsupported");

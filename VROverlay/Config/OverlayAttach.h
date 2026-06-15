@@ -15,5 +15,6 @@ namespace vro {
 [[nodiscard]] bool HandAttachUsesRightController(HandAttachMode mode) noexcept;
 [[nodiscard]] bool HandAttachIsWorldFixed(HandAttachMode mode) noexcept;
 [[nodiscard]] bool HandAttachIsHeadAnchored(HandAttachMode mode) noexcept;
+[[nodiscard]] float WidthForAttachMode(HandAttachMode mode) noexcept;
 
 }  // namespace vro

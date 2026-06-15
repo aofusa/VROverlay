@@ -125,26 +125,37 @@ void ProcessHudInput(
     const vro::WristHudModel& hud_model,
     vro::CaptureRouter& router,
     vro::AppConfig& config,
-    bool& trigger_was_pressed) {
+    bool& trigger_was_pressed,
+    bool& left_grip_was_pressed) {
     const uint32_t left = vr.LeftControllerIndex();
     vro::ControllerInputSample sample{};
     if (!input.PollController(left, sample)) {
         trigger_was_pressed = false;
+        left_grip_was_pressed = false;
         return;
     }
 
-    if (sample.trigger_pressed && !trigger_was_pressed) {
+    if (!config.wrist_hud.enabled && sample.grip_pressed && !left_grip_was_pressed) {
+        config.wrist_hud.enabled = true;
+        vr.SetWristHudVisible(true);
+    }
+
+    if (sample.trigger_pressed && !trigger_was_pressed && config.wrist_hud.enabled) {
         float u = 0.0f;
         float v = 0.0f;
         if (input.RaycastWristHud(vr.WristHudHandle(), left, u, v)) {
             const auto button = vro::HitTestHudButton(hud_model, u, v);
-            if (button != vro::HudButton::None) {
+            if (button == vro::HudButton::ToggleHud) {
+                config.wrist_hud.enabled = !config.wrist_hud.enabled;
+                vr.SetWristHudVisible(config.wrist_hud.enabled);
+            } else if (button != vro::HudButton::None) {
                 input.HandleHudButton(button, controller, hud_model.selected_overlay);
                 SyncOverlayRuntime(hud_model.selected_overlay, controller, router, vr, config);
             }
         }
     }
     trigger_was_pressed = sample.trigger_pressed;
+    left_grip_was_pressed = sample.grip_pressed;
 
     const size_t overlay_index = hud_model.selected_overlay;
     if (overlay_index >= controller.Count()) {
@@ -196,12 +207,21 @@ void OpenVRThreadProc(
 
     vro::OverlayInputHandler input;
     bool trigger_was_pressed = false;
+    bool left_grip_was_pressed = false;
     auto last_hud_tick = GetTickCount64();
 
     while (g_running.load()) {
         if (vr.IsAvailable()) {
             vr.UpdateTrackingTransforms(controller);
-            ProcessHudInput(vr, controller, input, hud_model, router, config, trigger_was_pressed);
+            ProcessHudInput(
+                vr,
+                controller,
+                input,
+                hud_model,
+                router,
+                config,
+                trigger_was_pressed,
+                left_grip_was_pressed);
 
             const auto tick = GetTickCount64();
             if (config.wrist_hud.enabled && tick - last_hud_tick >= 100) {
@@ -221,6 +241,7 @@ void OpenVRThreadProc(
                     controller,
                     overlay_name,
                     overlay_index,
+                    config.wrist_hud.enabled,
                     config.wrist_hud.show_battery,
                     config.wrist_hud.show_time);
                 Microsoft::WRL::ComPtr<ID3D12Resource> tex;
@@ -363,7 +384,8 @@ int RunVROverlay(HINSTANCE instance) {
             L"System tray initialization failed. Check notification area settings.",
             1);
     }
-    vro::log::Info("VROverlay ready. Right-click tray icon for menu, or press Ctrl+C to exit.");
+    vro::log::Info(
+        "VROverlay ready. Use left wrist HUD (trigger tap) for VR controls, or tray menu to exit.");
     tray.SetMenuCallback([&](UINT cmd) {
         if (cmd == vro::SystemTray::CMD_EXIT) {
             g_running = false;

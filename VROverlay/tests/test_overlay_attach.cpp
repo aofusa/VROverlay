@@ -49,6 +49,13 @@ int test_overlay_attach() {
     }
     failed += expect(mode == vro::HandAttachMode::RightPalm, "attach cycle wraps");
 
+    failed += expect(
+        vro::WidthForAttachMode(vro::HandAttachMode::RightPalm) == 0.20f,
+        "hand attach width");
+    failed += expect(
+        vro::WidthForAttachMode(vro::HandAttachMode::None) == 1.5f,
+        "head attach width");
+
     if (failed == 0) {
         std::printf("PASS: overlay_attach\n");
     }

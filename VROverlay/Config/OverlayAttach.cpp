@@ -98,4 +98,11 @@ bool HandAttachIsHeadAnchored(HandAttachMode mode) noexcept {
     return mode == HandAttachMode::None;
 }
 
+float WidthForAttachMode(HandAttachMode mode) noexcept {
+    if (HandAttachIsHeadAnchored(mode) || HandAttachIsWorldFixed(mode)) {
+        return 1.5f;
+    }
+    return 0.20f;
+}
+
 }  // namespace vro
