@@ -1,5 +1,6 @@
 #include "GPU/ResourcePool.h"
 
+#include <algorithm>
 #include <d3d12.h>
 #include "D3D12MemAlloc.h"
 
@@ -134,6 +135,75 @@ ProcessedFrame ResourcePool::AcquireOutputSlot() {
         }
     }
     return {};
+}
+
+bool ResourcePool::CopyScratchToPresent(
+    ID3D12Resource* scratch,
+    uint32_t src_width,
+    uint32_t src_height,
+    uint32_t slot) {
+    if (!scratch || slot >= FRAME_LATENCY || !present_textures_[slot]) {
+        return false;
+    }
+    if (!EnsureDirectCopyContext()) {
+        return false;
+    }
+
+    const uint32_t copy_w = (std::min)(src_width, width_);
+    const uint32_t copy_h = (std::min)(src_height, height_);
+    if (copy_w == 0 || copy_h == 0) {
+        return false;
+    }
+
+    direct_alloc_->Reset();
+    direct_list_->Reset(direct_alloc_.Get(), nullptr);
+    Transition(
+        direct_list_.Get(),
+        scratch,
+        D3D12_RESOURCE_STATE_COMMON,
+        D3D12_RESOURCE_STATE_COPY_SOURCE);
+    Transition(
+        direct_list_.Get(),
+        present_textures_[slot].Get(),
+        D3D12_RESOURCE_STATE_COMMON,
+        D3D12_RESOURCE_STATE_COPY_DEST);
+
+    D3D12_TEXTURE_COPY_LOCATION src_loc{
+        .pResource = scratch,
+        .Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+        .SubresourceIndex = 0};
+    D3D12_TEXTURE_COPY_LOCATION dst_loc{
+        .pResource = present_textures_[slot].Get(),
+        .Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+        .SubresourceIndex = 0};
+    D3D12_BOX box{};
+    box.right = copy_w;
+    box.bottom = copy_h;
+    box.back = 1;
+    direct_list_->CopyTextureRegion(&dst_loc, 0, 0, 0, &src_loc, &box);
+
+    Transition(
+        direct_list_.Get(),
+        scratch,
+        D3D12_RESOURCE_STATE_COPY_SOURCE,
+        D3D12_RESOURCE_STATE_COMMON);
+    Transition(
+        direct_list_.Get(),
+        present_textures_[slot].Get(),
+        D3D12_RESOURCE_STATE_COPY_DEST,
+        D3D12_RESOURCE_STATE_COMMON);
+    direct_list_->Close();
+
+    ID3D12CommandList* lists[] = {direct_list_.Get()};
+    device_.DirectQueue()->ExecuteCommandLists(1, lists);
+
+    ++direct_fence_value_;
+    device_.DirectQueue()->Signal(direct_fence_.Get(), direct_fence_value_);
+    if (direct_fence_->GetCompletedValue() < direct_fence_value_) {
+        direct_fence_->SetEventOnCompletion(direct_fence_value_, direct_event_);
+        WaitForSingleObject(direct_event_, INFINITE);
+    }
+    return true;
 }
 
 bool ResourcePool::FinalizeSlotForPresent(uint32_t slot) {

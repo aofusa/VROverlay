@@ -37,6 +37,11 @@ public:
     [[nodiscard]] uint32_t Height() const noexcept { return height_; }
 
     ProcessedFrame AcquireOutputSlot();
+    bool CopyScratchToPresent(
+        ID3D12Resource* scratch,
+        uint32_t src_width,
+        uint32_t src_height,
+        uint32_t slot);
     bool FinalizeSlotForPresent(uint32_t slot);
     void ReleaseSlot(uint32_t slot);
 

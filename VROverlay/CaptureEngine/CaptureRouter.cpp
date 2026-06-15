@@ -94,6 +94,15 @@ void CaptureRouter::RenderThreadProc() {
                 continue;
             }
 
+            static bool first_capture_logged = false;
+            if (!first_capture_logged) {
+                log::Info(
+                    "Capture router: first captured frame (%ux%u)",
+                    captured.width,
+                    captured.height);
+                first_capture_logged = true;
+            }
+
             auto finish_capture = [&] {
                 if (o.dxgi) {
                     o.dxgi->FinishFrame();
@@ -109,6 +118,11 @@ void CaptureRouter::RenderThreadProc() {
                 bridge_ready = o.wgc->BeginFrame();
             }
             if (!bridge_ready) {
+                static bool logged = false;
+                if (!logged) {
+                    log::Warn("Capture router: BeginFrame failed");
+                    logged = true;
+                }
                 if (o.dxgi) {
                     o.dxgi->DiscardPendingFrame();
                 } else if (o.wgc) {
@@ -118,19 +132,17 @@ void CaptureRouter::RenderThreadProc() {
             }
 
             bool copied_local = false;
-            ID3D12Resource* process_src = captured.texture.Get();
-            uint32_t process_w = captured.width;
-            uint32_t process_h = captured.height;
+            ID3D12Resource* scratch = nullptr;
             if (o.dxgi) {
                 copied_local = o.dxgi->CopyToLocalScratch(device_);
-                process_src = o.dxgi->LocalScratch();
+                scratch = o.dxgi->LocalScratch();
             } else if (o.wgc) {
                 copied_local = o.wgc->CopyToLocalScratch(device_);
-                process_src = o.wgc->LocalScratch();
+                scratch = o.wgc->LocalScratch();
             }
             finish_capture();
 
-            if (!copied_local || !process_src) {
+            if (!copied_local || !scratch) {
                 static bool logged = false;
                 if (!logged) {
                     log::Warn("Capture router: shared-to-local copy failed");
@@ -140,30 +152,30 @@ void CaptureRouter::RenderThreadProc() {
             }
 
             auto slot = pool_.AcquireOutputSlot();
-            if (!slot.texture || !slot.present) {
+            if (!slot.present) {
+                static bool logged = false;
+                if (!logged) {
+                    log::Warn("Capture router: no free present slot");
+                    logged = true;
+                }
                 continue;
             }
 
-            const bool processed = transparency_.Process(
-                process_src, slot.texture.Get(), o.opacity, process_w, process_h);
-            if (!processed) {
+            if (!pool_.CopyScratchToPresent(
+                    scratch, captured.width, captured.height, slot.slot)) {
                 static bool logged = false;
                 if (!logged) {
-                    log::Warn("Capture router: transparency process failed");
+                    log::Warn("Capture router: scratch-to-present copy failed");
                     logged = true;
                 }
                 pool_.ReleaseSlot(slot.slot);
                 continue;
             }
 
-            if (!pool_.FinalizeSlotForPresent(slot.slot)) {
-                static bool logged = false;
-                if (!logged) {
-                    log::Warn("Capture router: present texture copy failed");
-                    logged = true;
-                }
-                pool_.ReleaseSlot(slot.slot);
-                continue;
+            static bool first_present_logged = false;
+            if (!first_present_logged) {
+                log::Info("Capture router: first desktop frame ready for OpenVR");
+                first_present_logged = true;
             }
 
             RenderedOverlayFrame rf{
