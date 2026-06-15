@@ -72,7 +72,7 @@ bool TransparencyProcessor::CreateRootSignature() {
     };
     const D3D12_ROOT_PARAMETER params[2] = {
         {.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
-         .DescriptorTable = {.NumDescriptorRanges = 1, .pDescriptorRanges = &ranges[0]},
+         .DescriptorTable = {.NumDescriptorRanges = 2, .pDescriptorRanges = ranges},
          .ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL},
         {.ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
          .Constants = {.ShaderRegister = 0, .RegisterSpace = 0, .Num32BitValues = 4},

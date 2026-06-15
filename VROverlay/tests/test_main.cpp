@@ -7,6 +7,7 @@ extern int test_simd_formatter();
 extern int test_thread_affinity();
 extern int test_default_config();
 extern int test_embedded_shaders();
+extern int test_transparency_processor();
 
 int main() {
     int failed = 0;
@@ -17,6 +18,7 @@ int main() {
     failed += test_simd_formatter();
     failed += test_thread_affinity();
     failed += test_embedded_shaders();
+    failed += test_transparency_processor();
 
     if (failed == 0) {
         std::printf("All tests passed.\n");

@@ -4,16 +4,20 @@ set(TEST_SOURCES
     test_config.cpp
     test_default_config.cpp
     test_embedded_shaders.cpp
+    test_transparency_processor.cpp
     test_clock_battery.cpp
     test_simd_formatter.cpp
     test_thread_affinity.cpp
     ../Config/ConfigManager.cpp
     ../GPU/ShaderCompiler.cpp
     ../GPU/EmbeddedShaders.cpp
+    ../GPU/D3D12Device.cpp
+    ../GPU/TransparencyProcessor.cpp
     ../SystemMonitor/BatteryPoller.cpp
     ../SystemMonitor/ClockReader.cpp
     ../include/ThreadAffinity.cpp
     ../SystemMonitor/SIMDFormatter.asm
+    ${d3d12memoryallocator_SOURCE_DIR}/src/D3D12MemAlloc.cpp
 )
 
 add_executable(VROverlayTests ${TEST_SOURCES})
@@ -28,6 +32,7 @@ set_source_files_properties(${EMBEDDED_SHADER_SOURCES} PROPERTIES GENERATED TRUE
 target_include_directories(VROverlayTests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/..
     ${CMAKE_CURRENT_SOURCE_DIR}/../include
+    ${d3d12memoryallocator_SOURCE_DIR}/include
     ${CMAKE_BINARY_DIR}
 )
 
@@ -45,4 +50,4 @@ target_compile_options(VROverlayTests PRIVATE
 
 string(REPLACE "/RTC1" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
 
-target_link_libraries(VROverlayTests PRIVATE ntdll d3dcompiler)
+target_link_libraries(VROverlayTests PRIVATE d3d12 dxgi dxguid d3dcompiler ntdll)
