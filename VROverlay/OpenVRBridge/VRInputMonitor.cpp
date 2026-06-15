@@ -1,24 +1,10 @@
 #include "OpenVRBridge/VRInputMonitor.h"
+#include "OpenVRBridge/ControllerLookup.h"
 #include "include/ConsoleLog.h"
 
 #include <array>
 
 namespace vro {
-namespace {
-
-uint32_t FindLeftController() {
-    for (uint32_t i = 0; i < vr::k_unMaxTrackedDeviceCount; ++i) {
-        if (vr::VRSystem()->GetTrackedDeviceClass(i) == vr::TrackedDeviceClass_Controller) {
-            const auto role = vr::VRSystem()->GetControllerRoleForTrackedDeviceIndex(i);
-            if (role == vr::TrackedControllerRole_LeftHand) {
-                return i;
-            }
-        }
-    }
-    return vr::k_unTrackedDeviceIndexInvalid;
-}
-
-}  // namespace
 
 bool VRInputMonitor::Initialize() {
     if (!vr::VR_IsHmdPresent() || !vr::VRSystem()) {
@@ -37,7 +23,7 @@ bool VRInputMonitor::Update() {
         return false;
     }
 
-    const uint32_t left = FindLeftController();
+    const uint32_t left = vrctrl::FindLeftController();
     if (left == vr::k_unTrackedDeviceIndexInvalid) {
         if (left_controller_ != vr::k_unTrackedDeviceIndexInvalid) {
             log::Warn("VR input: left controller lost");
@@ -47,13 +33,33 @@ bool VRInputMonitor::Update() {
         }
         left_controller_ = vr::k_unTrackedDeviceIndexInvalid;
         wrist_flipped_ = false;
-        return false;
+    } else {
+        if (left != left_controller_) {
+            log::Info("VR input: left controller index %u", left);
+            left_controller_ = left;
+            left_warned_ = false;
+        }
     }
 
-    if (left != left_controller_) {
-        log::Info("VR input: left controller index %u", left);
-        left_controller_ = left;
-        left_warned_ = false;
+    const uint32_t right = vrctrl::FindRightController();
+    if (right == vr::k_unTrackedDeviceIndexInvalid) {
+        if (right_controller_ != vr::k_unTrackedDeviceIndexInvalid) {
+            log::Warn("VR input: right controller lost");
+        } else if (!right_warned_) {
+            log::Warn("VR input: right controller not assigned");
+            right_warned_ = true;
+        }
+        right_controller_ = vr::k_unTrackedDeviceIndexInvalid;
+    } else {
+        if (right != right_controller_) {
+            log::Info("VR input: right controller index %u", right);
+            right_controller_ = right;
+            right_warned_ = false;
+        }
+    }
+
+    if (left == vr::k_unTrackedDeviceIndexInvalid) {
+        return false;
     }
 
     std::array<vr::TrackedDevicePose_t, vr::k_unMaxTrackedDeviceCount> poses{};
@@ -71,7 +77,6 @@ bool VRInputMonitor::Update() {
     pose_warned_ = false;
 
     const auto& m = pose.mDeviceToAbsoluteTracking;
-    // Left-hand palm normal is typically -X in OpenVR controller space.
     const float palm_up_dot = -m.m[0][1];
     const bool flipped = palm_up_dot > 0.45f;
     if (flipped != wrist_flipped_.load()) {

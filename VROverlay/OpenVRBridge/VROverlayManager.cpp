@@ -1,4 +1,5 @@
 #include "OpenVRBridge/VROverlayManager.h"
+#include "OpenVRBridge/ControllerLookup.h"
 #include "include/ConsoleLog.h"
 #include "include/ThreadAffinity.h"
 
@@ -208,27 +209,11 @@ bool VROverlayManager::CreateOverlays(const std::vector<OverlayConfig>& configs)
 }
 
 uint32_t VROverlayManager::FindLeftController() const {
-    for (uint32_t i = 0; i < vr::k_unMaxTrackedDeviceCount; ++i) {
-        if (vr::VRSystem()->GetTrackedDeviceClass(i) == vr::TrackedDeviceClass_Controller) {
-            vr::ETrackedControllerRole role = vr::VRSystem()->GetControllerRoleForTrackedDeviceIndex(i);
-            if (role == vr::TrackedControllerRole_LeftHand) {
-                return i;
-            }
-        }
-    }
-    return vr::k_unTrackedDeviceIndexInvalid;
+    return vrctrl::FindLeftController();
 }
 
 uint32_t VROverlayManager::FindRightController() const {
-    for (uint32_t i = 0; i < vr::k_unMaxTrackedDeviceCount; ++i) {
-        if (vr::VRSystem()->GetTrackedDeviceClass(i) == vr::TrackedDeviceClass_Controller) {
-            const auto role = vr::VRSystem()->GetControllerRoleForTrackedDeviceIndex(i);
-            if (role == vr::TrackedControllerRole_RightHand) {
-                return i;
-            }
-        }
-    }
-    return vr::k_unTrackedDeviceIndexInvalid;
+    return vrctrl::FindRightController();
 }
 
 bool VROverlayManager::CreateWristHud(const WristHudConfig& config) {
@@ -261,20 +246,31 @@ void VROverlayManager::UpdateTrackingTransforms() {
     uint32_t right = FindRightController();
     if (right != vr::k_unTrackedDeviceIndexInvalid) {
         if (right != right_controller_) {
-            log::Info("OpenVR: right controller tracked (index %u)", right);
+            log::Info(
+                "OpenVR: right controller tracked (index %u, role-assigned=%s)",
+                right,
+                vr::VRSystem()->GetControllerRoleForTrackedDeviceIndex(right) ==
+                        vr::TrackedControllerRole_RightHand
+                    ? "yes"
+                    : "fallback");
             right_controller_ = right;
             right_controller_warned_ = false;
         }
-    } else if (right_controller_ != vr::k_unTrackedDeviceIndexInvalid) {
+    } else if (right_controller_ != vr::k_unTrackedDeviceIndexInvalid &&
+               vrctrl::IsConnectedController(right_controller_)) {
         right = right_controller_;
     } else if (!right_controller_warned_) {
         log::Warn("OpenVR: right controller not found; hand-attached overlays pending");
         right_controller_warned_ = true;
+        right_controller_ = vr::k_unTrackedDeviceIndexInvalid;
     }
 
     for (auto& ov : overlays_) {
         if (ov.config.hand_attach != HandAttachMode::None) {
             if (right == vr::k_unTrackedDeviceIndexInvalid) {
+                continue;
+            }
+            if (!vr::VRSystem()->IsTrackedDeviceConnected(right)) {
                 continue;
             }
             const auto transform = HandAttachTransform(ov.config.hand_attach);
@@ -325,9 +321,25 @@ void VROverlayManager::SetOverlayTexture(size_t index, ID3D12Resource* texture, 
     const auto tex_err = overlay->SetOverlayTexture(overlays_[index].handle, &vr_tex);
     if (tex_err != vr::VROverlayError_None) {
         LogOverlayError("SetOverlayTexture", tex_err);
-    } else if (!desktop_texture_logged_) {
-        log::Info("OpenVR: first desktop texture submitted (overlay %zu)", index);
-        desktop_texture_logged_ = true;
+    } else {
+        if (overlay_texture_logged_.size() <= index) {
+            overlay_texture_logged_.resize(index + 1, false);
+        }
+        if (!overlay_texture_logged_[index]) {
+            const auto& cfg = overlays_[index].config;
+            const char* attach = "head";
+            if (cfg.hand_attach == HandAttachMode::RightDorsal) {
+                attach = "right-dorsal";
+            } else if (cfg.hand_attach == HandAttachMode::RightPalm) {
+                attach = "right-palm";
+            }
+            log::Info(
+                "OpenVR: first texture submitted for '%s' (overlay %zu, attach=%s)",
+                WideToUtf8(cfg.name).c_str(),
+                index,
+                attach);
+            overlay_texture_logged_[index] = true;
+        }
     }
     overlay->SetOverlayAlpha(overlays_[index].handle, opacity);
     overlay->ShowOverlay(overlays_[index].handle);

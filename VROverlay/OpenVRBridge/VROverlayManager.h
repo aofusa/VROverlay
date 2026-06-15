@@ -61,7 +61,7 @@ private:
     uint32_t right_controller_ = vr::k_unTrackedDeviceIndexInvalid;
     bool left_controller_warned_ = false;
     bool right_controller_warned_ = false;
-    bool desktop_texture_logged_ = false;
+    std::vector<bool> overlay_texture_logged_;
     bool wrist_texture_logged_ = false;
     std::atomic<bool> available_{false};
     std::atomic<bool> running_{false};

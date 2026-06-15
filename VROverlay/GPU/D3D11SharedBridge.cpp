@@ -1,6 +1,8 @@
 #include "GPU/D3D11SharedBridge.h"
 #include "include/ConsoleLog.h"
 
+#include <dxgi1_2.h>
+
 namespace vro {
 
 bool D3D11SharedBridge::EnsureSize(
@@ -47,31 +49,45 @@ bool D3D11SharedBridge::CreateSharedResources(
     desc.SampleDesc.Count = 1;
     desc.Usage = D3D11_USAGE_DEFAULT;
     desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
-    desc.MiscFlags = D3D11_RESOURCE_MISC_SHARED;
+    desc.MiscFlags = D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
 
     if (FAILED(d3d11->CreateTexture2D(&desc, nullptr, &d3d11_))) {
         log::Error("D3D11SharedBridge: failed to create shared D3D11 texture (%ux%u)", width, height);
         return false;
     }
 
-    Microsoft::WRL::ComPtr<IDXGIResource> dxgi_resource;
-    if (FAILED(d3d11_.As(&dxgi_resource))) {
-        log::Error("D3D11SharedBridge: failed to query IDXGIResource");
-        return false;
-    }
-
     HANDLE shared_handle = nullptr;
-    if (FAILED(dxgi_resource->GetSharedHandle(&shared_handle)) || !shared_handle) {
-        log::Error("D3D11SharedBridge: shared texture handle unavailable");
+    bool close_handle = false;
+
+    Microsoft::WRL::ComPtr<IDXGIResource1> dxgi1;
+    if (SUCCEEDED(d3d11_.As(&dxgi1)) &&
+        SUCCEEDED(dxgi1->CreateSharedHandle(
+            nullptr,
+            DXGI_SHARED_RESOURCE_READ | DXGI_SHARED_RESOURCE_WRITE,
+            nullptr,
+            &shared_handle)) &&
+        shared_handle) {
+        close_handle = true;
+    } else {
+        Microsoft::WRL::ComPtr<IDXGIResource> dxgi_resource;
+        if (FAILED(d3d11_.As(&dxgi_resource)) ||
+            FAILED(dxgi_resource->GetSharedHandle(&shared_handle)) || !shared_handle) {
+            log::Error("D3D11SharedBridge: shared texture handle unavailable");
+            return false;
+        }
+    }
+
+    const HRESULT open_hr =
+        device.Device()->OpenSharedHandle(shared_handle, IID_PPV_ARGS(&d3d12_));
+    if (close_handle) {
+        CloseHandle(shared_handle);
+    }
+    if (FAILED(open_hr)) {
+        log::Error("D3D11SharedBridge: OpenSharedHandle on D3D12 failed (0x%08lX)", open_hr);
         return false;
     }
 
-    if (FAILED(device.Device()->OpenSharedHandle(shared_handle, IID_PPV_ARGS(&d3d12_)))) {
-        log::Error("D3D11SharedBridge: OpenSharedHandle on D3D12 failed");
-        return false;
-    }
-
-    if (FAILED(d3d11_.As(&mutex_))) {
+    if (FAILED(d3d12_.As(&mutex_)) && FAILED(d3d11_.As(&mutex_))) {
         log::Error("D3D11SharedBridge: failed to query IDXGIKeyedMutex");
         return false;
     }
