@@ -62,6 +62,8 @@ private:
     bool left_controller_warned_ = false;
     bool right_controller_warned_ = false;
     std::vector<bool> overlay_texture_logged_;
+    std::vector<vr::D3D12TextureData_t> overlay_d3d12_tex_;
+    vr::D3D12TextureData_t wrist_d3d12_tex_{};
     bool wrist_texture_logged_ = false;
     std::atomic<bool> available_{false};
     std::atomic<bool> running_{false};

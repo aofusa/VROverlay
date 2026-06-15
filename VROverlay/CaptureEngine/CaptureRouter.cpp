@@ -59,7 +59,9 @@ bool CaptureRouter::Configure(const std::vector<OverlayConfig>& configs) {
         if (cfg.capture_mode == CaptureMode::WGC) {
             inst.wgc = std::make_unique<WGCCapture>(device_);
         } else {
-            inst.dxgi = std::make_unique<DXGICapture>(device_);
+            auto dxgi = std::make_unique<DXGICapture>(device_);
+            dxgi->SetPresentTarget(pool_.Width(), pool_.Height());
+            inst.dxgi = std::move(dxgi);
         }
         overlays_.push_back(std::move(inst));
     }
@@ -149,22 +151,28 @@ void CaptureRouter::RenderThreadProc() {
 
             auto slot = pool_.AcquireOutputSlot();
             if (!slot.present) {
-                static bool logged = false;
-                if (!logged) {
-                    log::Warn("Capture router: no free present slot");
-                    logged = true;
+                RenderedOverlayFrame stale{};
+                if (rendered_ring_.pop(stale)) {
+                    if (stale.processed.slot < FRAME_LATENCY) {
+                        pool_.ReleaseSlot(stale.processed.slot);
+                    }
+                    slot = pool_.AcquireOutputSlot();
+                }
+            }
+            if (!slot.present) {
+                static uint64_t no_slot_count = 0;
+                if (++no_slot_count == 1 || (no_slot_count % 300) == 0) {
+                    log::Warn("Capture router: no free present slot (count=%llu)", no_slot_count);
                 }
                 continue;
             }
 
             bool uploaded = false;
             if (o.dxgi) {
-                uploaded = o.dxgi->UploadStagingToPresent(
+                uploaded = o.dxgi->UploadScaledToPresent(
                     pool_,
                     slot.slot,
-                    captured.width,
-                    captured.height,
-                    captured.staging_buffer,
+                    captured.scaled_buffer,
                     o.opacity,
                     &running_);
             } else if (o.wgc) {

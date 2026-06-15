@@ -164,6 +164,9 @@ bool VROverlayManager::CreateOverlays(const std::vector<OverlayConfig>& configs)
     auto* overlay = vr::VROverlay();
     overlays_.clear();
     overlays_.reserve(configs.size());
+    overlay_d3d12_tex_.clear();
+    overlay_d3d12_tex_.resize(configs.size());
+    overlay_texture_logged_.assign(configs.size(), false);
 
     for (const auto& cfg : configs) {
         DesktopOverlay ov{.config = cfg};
@@ -303,10 +306,13 @@ void VROverlayManager::SetOverlayTexture(size_t index, ID3D12Resource* texture, 
     if (!available_ || index >= overlays_.size() || !texture) {
         return;
     }
-    vr::D3D12TextureData_t tex_data{
-        .m_pResource = texture,
-        .m_pCommandQueue = device_.DirectQueue(),
-        .m_nNodeMask = 0};
+    if (index >= overlay_d3d12_tex_.size()) {
+        overlay_d3d12_tex_.resize(index + 1);
+    }
+    auto& tex_data = overlay_d3d12_tex_[index];
+    tex_data.m_pResource = texture;
+    tex_data.m_pCommandQueue = device_.DirectQueue();
+    tex_data.m_nNodeMask = 0;
     vr::Texture_t vr_tex{
         .handle = &tex_data,
         .eType = vr::TextureType_DirectX12,
@@ -365,12 +371,11 @@ void VROverlayManager::UpdateWristHudTexture(ID3D12Resource* texture) {
     if (!available_ || wrist_handle_ == vr::k_ulOverlayHandleInvalid || !texture) {
         return;
     }
-    vr::D3D12TextureData_t tex_data{
-        .m_pResource = texture,
-        .m_pCommandQueue = device_.DirectQueue(),
-        .m_nNodeMask = 0};
+    wrist_d3d12_tex_.m_pResource = texture;
+    wrist_d3d12_tex_.m_pCommandQueue = device_.DirectQueue();
+    wrist_d3d12_tex_.m_nNodeMask = 0;
     vr::Texture_t vr_tex{
-        .handle = &tex_data,
+        .handle = &wrist_d3d12_tex_,
         .eType = vr::TextureType_DirectX12,
         .eColorSpace = vr::ColorSpace_Auto};
     const auto tex_err = vr::VROverlay()->SetOverlayTexture(wrist_handle_, &vr_tex);

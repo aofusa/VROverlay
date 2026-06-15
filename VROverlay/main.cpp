@@ -237,8 +237,6 @@ int RunVROverlay(HINSTANCE instance) {
 
     vro::CaptureRouter router(device, pool, alpha_processor);
     router.Configure(config.overlays);
-    router.Start();
-    vro::log::Info("Capture router started");
 
     vro::VROverlayManager vr(device);
     const bool vr_ok = vr.Initialize();
@@ -266,6 +264,8 @@ int RunVROverlay(HINSTANCE instance) {
         std::ref(vr), std::ref(config));
     std::thread openvr_thread(
         OpenVRThreadProc, std::ref(router), std::ref(vr), std::ref(pool));
+    router.Start();
+    vro::log::Info("Capture router started");
     vro::log::Info("Background threads started");
 
     vro::SystemTray tray;

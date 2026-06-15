@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cstdint>
 #include <thread>
+#include <vector>
 #include <wrl/client.h>
 
 namespace vro {
@@ -20,7 +21,7 @@ struct CapturedFrame {
     uint64_t present_time = 0;
     uint32_t width = 0;
     uint32_t height = 0;
-    uint8_t staging_buffer = 0;
+    uint8_t scaled_buffer = 0;
 };
 
 class DXGICapture {
@@ -28,15 +29,15 @@ public:
     explicit DXGICapture(D3D12Device& device);
     ~DXGICapture();
 
+    void SetPresentTarget(uint32_t width, uint32_t height) noexcept;
+
     bool Start(uint32_t monitor_index);
     void Stop();
 
-    bool UploadStagingToPresent(
+    bool UploadScaledToPresent(
         ResourcePool& pool,
         uint32_t slot,
-        uint32_t src_width,
-        uint32_t src_height,
-        uint8_t staging_buffer,
+        uint8_t scaled_buffer,
         float opacity,
         const std::atomic<bool>* cancel);
 
@@ -45,6 +46,7 @@ public:
 
 private:
     void CaptureThreadProc(uint32_t monitor_index);
+    void EnsureScaledBuffers();
 
     D3D12Device& device_;
     std::atomic<bool> running_{false};
@@ -54,7 +56,13 @@ private:
     Microsoft::WRL::ComPtr<ID3D11DeviceContext> d3d11_ctx_;
     Microsoft::WRL::ComPtr<ID3D11Texture2D> work_tex_;
     std::array<Microsoft::WRL::ComPtr<ID3D11Texture2D>, kDxgiStagingBufferCount> staging_tex_{};
+    std::array<std::vector<uint8_t>, kDxgiStagingBufferCount> scaled_buffers_{};
     uint8_t staging_write_idx_ = 0;
+    uint32_t capture_width_ = 0;
+    uint32_t capture_height_ = 0;
+    uint32_t present_width_ = 0;
+    uint32_t present_height_ = 0;
+    uint32_t scaled_pitch_ = 0;
 };
 
 }  // namespace vro

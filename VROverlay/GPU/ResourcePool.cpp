@@ -1,9 +1,10 @@
 #include "GPU/ResourcePool.h"
 
+#include "GPU/BgraScaler.h"
+
 #include <algorithm>
 #include <cstring>
 #include <d3d12.h>
-#include <immintrin.h>
 #include "D3D12MemAlloc.h"
 
 namespace vro {
@@ -201,45 +202,18 @@ void ResourcePool::ScaleCpuBGRAToUpload(
     uint32_t src_pitch,
     uint8_t alpha,
     const std::atomic<bool>* cancel) {
-    auto* dst_bytes = static_cast<uint8_t*>(upload_mapped_);
-    const uint32_t alpha32 = static_cast<uint32_t>(alpha) << 24;
-    const __m256i alpha_mask = _mm256_set1_epi32(static_cast<int32_t>(0x00FFFFFFu));
-    const __m256i alpha_or = _mm256_set1_epi32(static_cast<int32_t>(alpha32));
-
-    const bool exact_half =
-        src_width == width_ * 2 && src_height == height_ * 2;
-
-    for (uint32_t dy = 0; dy < height_; ++dy) {
-        const uint32_t sy = exact_half ? dy * 2 : (dy * src_height) / height_;
-        const uint8_t* src_row = src + static_cast<size_t>(sy) * src_pitch;
-        uint8_t* dst_row = dst_bytes + static_cast<size_t>(dy) * upload_row_pitch_;
-
-        uint32_t dx = 0;
-        if (exact_half) {
-            for (; dx + 8 <= width_; dx += 8) {
-                alignas(32) uint32_t gathered[8]{};
-                for (uint32_t i = 0; i < 8; ++i) {
-                    gathered[i] = *reinterpret_cast<const uint32_t*>(
-                        src_row + static_cast<size_t>((dx + i) * 2) * 4);
-                }
-                __m256i pix = _mm256_load_si256(reinterpret_cast<const __m256i*>(gathered));
-                pix = _mm256_and_si256(pix, alpha_mask);
-                pix = _mm256_or_si256(pix, alpha_or);
-                _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst_row + dx * 4), pix);
-            }
-        }
-
-        for (; dx < width_; ++dx) {
-            const uint32_t sx = exact_half ? dx * 2 : (dx * src_width) / width_;
-            uint32_t pixel = *reinterpret_cast<const uint32_t*>(
-                src_row + static_cast<size_t>(sx) * 4);
-            pixel = (pixel & 0x00FFFFFFu) | alpha32;
-            *reinterpret_cast<uint32_t*>(dst_row + dx * 4) = pixel;
-        }
-
-        if (cancel && (dy & 63u) == 0 && !cancel->load(std::memory_order_relaxed)) {
-            return;
-        }
+    bgra::ScaleNearest(
+        src,
+        src_width,
+        src_height,
+        src_pitch,
+        static_cast<uint8_t*>(upload_mapped_),
+        width_,
+        height_,
+        upload_row_pitch_,
+        alpha);
+    if (cancel && !cancel->load(std::memory_order_relaxed)) {
+        return;
     }
 }
 

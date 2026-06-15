@@ -1,11 +1,10 @@
 #include "CaptureEngine/DXGICapture.h"
+#include "GPU/BgraScaler.h"
 #include "include/ConsoleLog.h"
 #include "include/ThreadAffinity.h"
 
 #include <d3d11.h>
 #include <dxgi1_2.h>
-
-#include <cstring>
 
 namespace vro {
 namespace {
@@ -54,6 +53,24 @@ DXGICapture::~DXGICapture() {
     Stop();
 }
 
+void DXGICapture::SetPresentTarget(uint32_t width, uint32_t height) noexcept {
+    present_width_ = width;
+    present_height_ = height;
+    scaled_pitch_ = bgra::RowPitch(width);
+}
+
+void DXGICapture::EnsureScaledBuffers() {
+    if (present_width_ == 0 || present_height_ == 0) {
+        return;
+    }
+    const size_t bytes = static_cast<size_t>(scaled_pitch_) * present_height_;
+    for (auto& buffer : scaled_buffers_) {
+        if (buffer.size() != bytes) {
+            buffer.resize(bytes);
+        }
+    }
+}
+
 bool DXGICapture::Start(uint32_t monitor_index) {
     if (running_.exchange(true)) {
         return true;
@@ -72,52 +89,37 @@ void DXGICapture::Stop() {
     for (auto& tex : staging_tex_) {
         tex.Reset();
     }
+    for (auto& buffer : scaled_buffers_) {
+        buffer.clear();
+    }
     work_tex_.Reset();
     d3d11_ctx_.Reset();
     d3d11_device_.Reset();
     frame_ring_.clear();
 }
 
-bool DXGICapture::UploadStagingToPresent(
+bool DXGICapture::UploadScaledToPresent(
     ResourcePool& pool,
     uint32_t slot,
-    uint32_t src_width,
-    uint32_t src_height,
-    uint8_t staging_buffer,
+    uint8_t scaled_buffer,
     float opacity,
     const std::atomic<bool>* cancel) {
-    if (!d3d11_ctx_ || src_width == 0 || src_height == 0 ||
-        staging_buffer >= kDxgiStagingBufferCount) {
+    if (scaled_buffer >= kDxgiStagingBufferCount || present_width_ == 0 || present_height_ == 0) {
+        return false;
+    }
+    const auto& pixels = scaled_buffers_[scaled_buffer];
+    if (pixels.empty()) {
         return false;
     }
 
-    auto* staging = staging_tex_[staging_buffer].Get();
-    if (!staging) {
-        return false;
-    }
-
-    D3D11_MAPPED_SUBRESOURCE mapped{};
-    const HRESULT map_hr =
-        d3d11_ctx_->Map(staging, 0, D3D11_MAP_READ, 0, &mapped);
-    if (FAILED(map_hr)) {
-        static bool logged = false;
-        if (!logged) {
-            log::Warn("DXGI capture: staging map failed (0x%08lX)", map_hr);
-            logged = true;
-        }
-        return false;
-    }
-
-    const bool uploaded = pool.UploadCpuBGRAToPresent(
-        static_cast<const uint8_t*>(mapped.pData),
-        src_width,
-        src_height,
-        mapped.RowPitch,
+    return pool.UploadCpuBGRAToPresent(
+        pixels.data(),
+        present_width_,
+        present_height_,
+        scaled_pitch_,
         slot,
         opacity,
         cancel);
-    d3d11_ctx_->Unmap(staging, 0);
-    return uploaded;
 }
 
 void DXGICapture::CaptureThreadProc(uint32_t monitor_index) {
@@ -179,19 +181,28 @@ void DXGICapture::CaptureThreadProc(uint32_t monitor_index) {
 
     DXGI_OUTDUPL_DESC dup_desc{};
     dup->GetDesc(&dup_desc);
-    const uint32_t width = dup_desc.ModeDesc.Width;
-    const uint32_t height = dup_desc.ModeDesc.Height;
-    log::Info("DXGI capture: started %ux%u on monitor %u", width, height, monitor_index);
+    capture_width_ = dup_desc.ModeDesc.Width;
+    capture_height_ = dup_desc.ModeDesc.Height;
+    log::Info(
+        "DXGI capture: started %ux%u on monitor %u (present target %ux%u)",
+        capture_width_,
+        capture_height_,
+        monitor_index,
+        present_width_,
+        present_height_);
 
-    if (!CreateCaptureTextures(d3d11_device_.Get(), width, height, work_tex_, staging_tex_)) {
+    if (!CreateCaptureTextures(
+            d3d11_device_.Get(), capture_width_, capture_height_, work_tex_, staging_tex_)) {
         log::Error("DXGI capture: staging texture initialization failed");
         running_ = false;
         return;
     }
+    EnsureScaledBuffers();
     log::Info("DXGI capture: using D3D11 staging readback path");
 
     uint64_t frames_copied = 0;
     uint64_t frames_failed = 0;
+    uint64_t frames_map_failed = 0;
 
     while (running_.load(std::memory_order_relaxed)) {
         DXGI_OUTDUPL_FRAME_INFO fi{};
@@ -223,17 +234,47 @@ void DXGICapture::CaptureThreadProc(uint32_t monitor_index) {
             continue;
         }
 
+        if (present_width_ == 0 || present_height_ == 0) {
+            dup->ReleaseFrame();
+            continue;
+        }
+
         const uint8_t write_idx = staging_write_idx_;
         d3d11_ctx_->CopyResource(work_tex_.Get(), src_tex.Get());
         d3d11_ctx_->CopyResource(staging_tex_[write_idx].Get(), work_tex_.Get());
         d3d11_ctx_->Flush();
+
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        const HRESULT map_hr =
+            d3d11_ctx_->Map(staging_tex_[write_idx].Get(), 0, D3D11_MAP_READ, 0, &mapped);
+        if (FAILED(map_hr)) {
+            ++frames_map_failed;
+            if (frames_map_failed == 1) {
+                log::Warn("DXGI capture: staging map failed (0x%08lX)", map_hr);
+            }
+            dup->ReleaseFrame();
+            staging_write_idx_ = static_cast<uint8_t>((staging_write_idx_ + 1) % kDxgiStagingBufferCount);
+            continue;
+        }
+
+        bgra::ScaleNearest(
+            static_cast<const uint8_t*>(mapped.pData),
+            capture_width_,
+            capture_height_,
+            mapped.RowPitch,
+            scaled_buffers_[write_idx].data(),
+            present_width_,
+            present_height_,
+            scaled_pitch_,
+            255);
+        d3d11_ctx_->Unmap(staging_tex_[write_idx].Get(), 0);
         staging_write_idx_ = static_cast<uint8_t>((staging_write_idx_ + 1) % kDxgiStagingBufferCount);
 
         CapturedFrame frame{
             .present_time = static_cast<uint64_t>(fi.LastPresentTime.QuadPart),
-            .width = width,
-            .height = height,
-            .staging_buffer = write_idx};
+            .width = present_width_,
+            .height = present_height_,
+            .scaled_buffer = write_idx};
         if (!frame_ring_.push(std::move(frame))) {
             CapturedFrame discard{};
             static_cast<void>(frame_ring_.pop(discard));
