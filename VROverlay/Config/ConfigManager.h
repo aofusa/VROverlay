@@ -31,7 +31,6 @@ struct WristHudConfig {
     bool show_battery = true;
     bool show_time = true;
     bool show_overlay_list = true;
-    bool flip_to_show = true;
 };
 
 struct GeneralConfig {

@@ -113,9 +113,6 @@ bool ConfigManager::ParseIni(std::wstring_view content, AppConfig& out) {
             if (auto it = kv.find(L"show_overlay_list"); it != kv.end()) {
                 ParseBool(it->second, out.wrist_hud.show_overlay_list);
             }
-            if (auto it = kv.find(L"flip_to_show"); it != kv.end()) {
-                ParseBool(it->second, out.wrist_hud.flip_to_show);
-            }
         } else if (name.starts_with(L"overlay.")) {
             OverlayConfig oc;
             if (auto it = kv.find(L"name"); it != kv.end()) {
@@ -167,7 +164,6 @@ AppConfig ConfigManager::CreateDefault() noexcept {
     cfg.wrist_hud.show_battery = true;
     cfg.wrist_hud.show_time = true;
     cfg.wrist_hud.show_overlay_list = true;
-    cfg.wrist_hud.flip_to_show = false;
 
     OverlayConfig desktop;
     desktop.name = L"MainDesktop";
@@ -178,20 +174,8 @@ AppConfig ConfigManager::CreateDefault() noexcept {
     desktop.pos_x = 0.0f;
     desktop.pos_y = 0.0f;
     desktop.pos_z = -1.5f;
-    desktop.hand_attach = HandAttachMode::RightDorsal;
+    desktop.hand_attach = HandAttachMode::RightPalm;
     cfg.overlays.push_back(desktop);
-
-    OverlayConfig browser;
-    browser.name = L"BrowserWindow";
-    browser.capture_mode = CaptureMode::WGC;
-    browser.window_title = L"Firefox";
-    browser.width_meters = 0.16f;
-    browser.opacity = 0.90f;
-    browser.pos_x = 0.5f;
-    browser.pos_y = 0.0f;
-    browser.pos_z = -1.5f;
-    browser.hand_attach = HandAttachMode::RightPalm;
-    cfg.overlays.push_back(browser);
 
     return cfg;
 }
@@ -220,8 +204,7 @@ bool ConfigManager::Save(std::wstring_view path) const {
     file << L"width_meters = " << config_.wrist_hud.width_meters << L"\n";
     file << L"show_battery = " << (config_.wrist_hud.show_battery ? L"true" : L"false") << L"\n";
     file << L"show_time = " << (config_.wrist_hud.show_time ? L"true" : L"false") << L"\n";
-    file << L"show_overlay_list = " << (config_.wrist_hud.show_overlay_list ? L"true" : L"false") << L"\n";
-    file << L"flip_to_show = " << (config_.wrist_hud.flip_to_show ? L"true" : L"false") << L"\n\n";
+    file << L"show_overlay_list = " << (config_.wrist_hud.show_overlay_list ? L"true" : L"false") << L"\n\n";
 
     for (size_t i = 0; i < config_.overlays.size(); ++i) {
         const auto& o = config_.overlays[i];

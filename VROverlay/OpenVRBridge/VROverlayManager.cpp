@@ -144,10 +144,14 @@ vr::HmdMatrix34_t VROverlayManager::MakeRightHandDorsalTransform() const {
 
 vr::HmdMatrix34_t VROverlayManager::MakeRightHandPalmTransform() const {
     vr::HmdMatrix34_t hand{};
-    hand.m[0][2] = -1.0f;
-    hand.m[1][1] = 1.0f;
-    hand.m[2][0] = -1.0f;
-    hand.m[2][3] = 0.03f;
+    hand.m[0][0] = -1.0f;
+    hand.m[1][1] = 0.0f;
+    hand.m[1][2] = 1.0f;
+    hand.m[2][1] = -1.0f;
+    hand.m[2][2] = 0.0f;
+    hand.m[0][3] = -0.05f;
+    hand.m[1][3] = -0.03f;
+    hand.m[2][3] = 0.02f;
     return hand;
 }
 
@@ -229,10 +233,8 @@ bool VROverlayManager::CreateWristHud(const WristHudConfig& config) {
     }
     overlay->SetOverlayWidthInMeters(wrist_handle_, config.width_meters);
     overlay->SetOverlayAlpha(wrist_handle_, 1.0f);
-    wrist_visible_ = !config.flip_to_show;
-    if (wrist_visible_) {
-        overlay->ShowOverlay(wrist_handle_);
-    }
+    wrist_visible_ = true;
+    overlay->ShowOverlay(wrist_handle_);
     log::Info("Wrist HUD overlay created");
     return true;
 }

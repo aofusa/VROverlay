@@ -112,7 +112,6 @@ set(SOURCES
     GPU/WristHUDRenderer.cpp
     GPU/EmbeddedShaders.cpp
     OpenVRBridge/VROverlayManager.cpp
-    OpenVRBridge/VRInputMonitor.cpp
     SystemMonitor/BatteryPoller.cpp
     SystemMonitor/ClockReader.cpp
     Config/ConfigManager.cpp

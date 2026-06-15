@@ -27,7 +27,6 @@ width_meters = 0.18
 show_battery = true
 show_time = true
 show_overlay_list = true
-flip_to_show = true
 
 [overlay.0]
 name = MainDesktop

@@ -4,7 +4,6 @@
 #include "GPU/ResourcePool.h"
 #include "GPU/TransparencyProcessor.h"
 #include "GPU/WristHUDRenderer.h"
-#include "OpenVRBridge/VRInputMonitor.h"
 #include "OpenVRBridge/VROverlayManager.h"
 #include "SystemMonitor/BatteryPoller.h"
 #include "SystemMonitor/ClockReader.h"
@@ -94,9 +93,8 @@ void LogOverlayConfig(const vro::AppConfig& config) {
             o.opacity);
     }
     vro::log::Info(
-        "Wrist HUD: enabled=%s flip_to_show=%s",
-        config.wrist_hud.enabled ? "yes" : "no",
-        config.wrist_hud.flip_to_show ? "yes" : "no");
+        "Wrist HUD: enabled=%s",
+        config.wrist_hud.enabled ? "yes" : "no");
 }
 
 void MonitorThreadProc(
@@ -153,15 +151,12 @@ void MonitorThreadProc(
 void OpenVRThreadProc(
     vro::CaptureRouter& router,
     vro::VROverlayManager& vr,
-    vro::VRInputMonitor& input,
-    vro::ResourcePool& pool,
-    const vro::AppConfig& config) {
+    vro::ResourcePool& pool) {
     vro::PinThreadToPCores();
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
 
     while (g_running.load()) {
         if (vr.IsAvailable()) {
-            input.Update();
             vr.UpdateTrackingTransforms();
             vro::RenderedOverlayFrame frame{};
             while (router.PopRenderedFrame(frame)) {
@@ -170,12 +165,6 @@ void OpenVRThreadProc(
                     frame.processed.texture.Get(),
                     frame.opacity);
                 pool.ReleaseSlot(frame.processed.slot);
-            }
-            if (config.wrist_hud.enabled) {
-                const bool visible = config.wrist_hud.flip_to_show
-                    ? input.WristFlipped()
-                    : true;
-                vr.SetWristHudVisible(visible);
             }
         } else {
             vro::RenderedOverlayFrame frame{};
@@ -248,12 +237,6 @@ int RunVROverlay(HINSTANCE instance) {
         vro::log::Warn("Continuing in desktop-only mode (no VR runtime)");
     }
 
-    vro::VRInputMonitor input;
-    if (vr_ok) {
-        input.Initialize();
-        vro::log::Info("VR input monitor initialized");
-    }
-
     vro::WristHUDRenderer hud(device);
     if (!hud.Initialize(512, 256)) {
         vro::log::Warn("Wrist HUD renderer initialization failed");
@@ -268,8 +251,7 @@ int RunVROverlay(HINSTANCE instance) {
         MonitorThreadProc, std::ref(clock), std::ref(battery), std::ref(hud),
         std::ref(vr), std::ref(config));
     std::thread openvr_thread(
-        OpenVRThreadProc, std::ref(router), std::ref(vr), std::ref(input),
-        std::ref(pool), std::ref(config));
+        OpenVRThreadProc, std::ref(router), std::ref(vr), std::ref(pool));
     vro::log::Info("Background threads started");
 
     vro::SystemTray tray;
@@ -324,7 +306,6 @@ int RunVROverlay(HINSTANCE instance) {
     if (openvr_thread.joinable()) {
         openvr_thread.join();
     }
-    input.Shutdown();
     vr.Shutdown();
     alpha_processor.Shutdown();
     hud.Shutdown();
