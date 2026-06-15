@@ -5,14 +5,18 @@ extern int test_config();
 extern int test_clock_battery();
 extern int test_simd_formatter();
 extern int test_thread_affinity();
+extern int test_default_config();
+extern int test_embedded_shaders();
 
 int main() {
     int failed = 0;
     failed += test_ring_buffer();
     failed += test_config();
+    failed += test_default_config();
     failed += test_clock_battery();
     failed += test_simd_formatter();
     failed += test_thread_affinity();
+    failed += test_embedded_shaders();
 
     if (failed == 0) {
         std::printf("All tests passed.\n");

@@ -5,6 +5,17 @@
 
 namespace vro {
 
+bool ShaderCompiler::LoadCSOFromMemory(
+    const void* data,
+    const size_t size,
+    Microsoft::WRL::ComPtr<ID3DBlob>& out) {
+    if (!data || size == 0) {
+        return false;
+    }
+    return SUCCEEDED(D3DCreateBlob(size, &out)) &&
+           memcpy_s(out->GetBufferPointer(), out->GetBufferSize(), data, size) == 0;
+}
+
 bool ShaderCompiler::LoadCSO(
     const std::filesystem::path& path,
     Microsoft::WRL::ComPtr<ID3DBlob>& out) {
@@ -18,8 +29,7 @@ bool ShaderCompiler::LoadCSO(
     if (!file.read(data.data(), size)) {
         return false;
     }
-    return SUCCEEDED(D3DCreateBlob(data.size(), &out)) &&
-           memcpy_s(out->GetBufferPointer(), out->GetBufferSize(), data.data(), data.size()) == 0;
+    return LoadCSOFromMemory(data.data(), data.size(), out);
 }
 
 bool ShaderCompiler::CreateComputePSO(

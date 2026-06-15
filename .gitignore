@@ -23,7 +23,7 @@ VROverlay/build/
 **/compile_commands.json
 
 # Generated at build time (recreated by CMake)
-**/EmbeddedShaders_gen.cpp
+**/*_gen.cpp
 **/shaders/*.cso
 
 # IDE / tooling

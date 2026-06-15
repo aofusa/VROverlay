@@ -1,5 +1,6 @@
 #include "GPU/TransparencyProcessor.h"
 #include "GPU/ShaderCompiler.h"
+#include "include/EmbeddedShaders.h"
 
 namespace vro {
 namespace {
@@ -15,11 +16,11 @@ struct PushConstants {
 
 TransparencyProcessor::TransparencyProcessor(D3D12Device& device) : device_(device) {}
 
-bool TransparencyProcessor::Initialize(const std::filesystem::path& shader_dir) {
+bool TransparencyProcessor::Initialize() {
     if (!CreateRootSignature()) {
         return false;
     }
-    if (!CreatePipeline(shader_dir)) {
+    if (!CreatePipeline()) {
         return false;
     }
 
@@ -91,9 +92,11 @@ bool TransparencyProcessor::CreateRootSignature() {
         0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&root_sig_)));
 }
 
-bool TransparencyProcessor::CreatePipeline(const std::filesystem::path& shader_dir) {
+bool TransparencyProcessor::CreatePipeline() {
+    const auto& embedded = GetEmbeddedShaders();
     Microsoft::WRL::ComPtr<ID3DBlob> cs;
-    if (!ShaderCompiler::LoadCSO(shader_dir / "TransparencyCS.cso", cs)) {
+    if (!ShaderCompiler::LoadCSOFromMemory(
+            embedded.transparency_cs.data, embedded.transparency_cs.size, cs)) {
         return false;
     }
     D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};

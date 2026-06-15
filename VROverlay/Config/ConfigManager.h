@@ -50,6 +50,9 @@ public:
     [[nodiscard]] const AppConfig& Get() const noexcept { return config_; }
     AppConfig& Mutable() noexcept { return config_; }
 
+    void SetDefaults() noexcept { config_ = CreateDefault(); }
+
+    [[nodiscard]] static AppConfig CreateDefault() noexcept;
     static bool ParseIni(std::wstring_view content, AppConfig& out);
 
 private:

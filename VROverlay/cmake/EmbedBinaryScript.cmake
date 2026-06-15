@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.29)
+include(${CMAKE_CURRENT_LIST_DIR}/EmbedBinary.cmake)
+if(NOT INPUT OR NOT OUTPUT OR NOT SYMBOL)
+    message(FATAL_ERROR "EmbedBinaryScript.cmake requires -DINPUT -DOUTPUT -DSYMBOL")
+endif()
+embed_binary("${INPUT}" "${OUTPUT}" "${SYMBOL}")

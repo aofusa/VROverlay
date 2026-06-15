@@ -20,27 +20,18 @@
 
 #include <algorithm>
 #include <atomic>
-#include <filesystem>
 #include <thread>
 
 namespace {
 
 std::atomic<bool> g_running{true};
-std::wstring g_config_path;
-
-std::wstring GetConfigPath() {
-    wchar_t path[MAX_PATH]{};
-    GetModuleFileNameW(nullptr, path, MAX_PATH);
-    std::filesystem::path p(path);
-    return (p.parent_path() / L"VROverlay.ini").wstring();
-}
 
 void MonitorThreadProc(
     vro::ClockReader& clock,
     vro::BatteryPoller& battery,
     vro::WristHUDRenderer& hud,
     vro::VROverlayManager& vr,
-    const vro::AppConfig& config) {
+    vro::AppConfig& config) {
     vro::PinThreadToECores();
     auto last_second = UINT32_MAX;
     auto tick = GetTickCount64();
@@ -49,6 +40,10 @@ void MonitorThreadProc(
         const auto now = clock.Poll();
         if (now.second != last_second) {
             last_second = now.second;
+            if (!config.wrist_hud.enabled) {
+                Sleep(100);
+                continue;
+            }
             std::vector<vro::HudTextLine> lines;
             if (config.wrist_hud.show_time) {
                 lines.push_back({now.time_hhmm});
@@ -121,13 +116,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     vro::DisablePowerThrottling();
     vro::DetectCpuSets();
 
-    g_config_path = GetConfigPath();
     vro::ConfigManager config_mgr;
-    if (!config_mgr.Load(g_config_path)) {
-        config_mgr.Mutable() = vro::AppConfig{};
-        config_mgr.Save(g_config_path);
-    }
-    const auto& config = config_mgr.Get();
+    config_mgr.SetDefaults();
+    auto& config = config_mgr.Mutable();
 
     vro::D3D12Device device;
     if (!device.Initialize()) {
@@ -141,17 +132,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         return 1;
     }
 
-    const auto shader_dir = std::filesystem::path(L"shaders");
-    std::filesystem::path exe_dir;
-    {
-        wchar_t path[MAX_PATH]{};
-        GetModuleFileNameW(nullptr, path, MAX_PATH);
-        exe_dir = std::filesystem::path(path).parent_path();
-    }
-
     vro::TransparencyProcessor alpha_processor(device);
-    if (!alpha_processor.Initialize(exe_dir / shader_dir)) {
-        MessageBoxW(nullptr, L"Shader initialization failed.", L"VROverlay", MB_ICONERROR);
+    if (!alpha_processor.Initialize()) {
+        MessageBoxW(nullptr, L"Embedded shader initialization failed.", L"VROverlay", MB_ICONERROR);
         return 1;
     }
 
@@ -191,9 +174,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (cmd == vro::SystemTray::CMD_EXIT) {
             g_running = false;
             PostQuitMessage(0);
+        } else if (cmd == vro::SystemTray::CMD_TOGGLE_HUD) {
+            config.wrist_hud.enabled = !config.wrist_hud.enabled;
+            if (vr_ok) {
+                vr.SetWristHudVisible(config.wrist_hud.enabled);
+            }
         } else if (cmd == vro::SystemTray::CMD_OPACITY_UP) {
             for (size_t i = 0; i < config.overlays.size(); ++i) {
                 const float a = (std::min)(1.0f, config.overlays[i].opacity + 0.05f);
+                config.overlays[i].opacity = a;
                 router.SetOpacity(i, a);
                 if (vr_ok) {
                     vr.SetOverlayOpacity(i, a);
@@ -202,6 +191,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         } else if (cmd == vro::SystemTray::CMD_OPACITY_DOWN) {
             for (size_t i = 0; i < config.overlays.size(); ++i) {
                 const float a = (std::max)(0.0f, config.overlays[i].opacity - 0.05f);
+                config.overlays[i].opacity = a;
                 router.SetOpacity(i, a);
                 if (vr_ok) {
                     vr.SetOverlayOpacity(i, a);

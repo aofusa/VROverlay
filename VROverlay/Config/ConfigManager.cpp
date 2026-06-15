@@ -158,6 +158,43 @@ bool ConfigManager::ParseIni(std::wstring_view content, AppConfig& out) {
     return true;
 }
 
+AppConfig ConfigManager::CreateDefault() noexcept {
+    AppConfig cfg;
+    cfg.general.launch_minimized = true;
+    cfg.general.start_with_steamvr = true;
+
+    cfg.wrist_hud.enabled = true;
+    cfg.wrist_hud.width_meters = 0.18f;
+    cfg.wrist_hud.show_battery = true;
+    cfg.wrist_hud.show_time = true;
+    cfg.wrist_hud.show_overlay_list = true;
+    cfg.wrist_hud.flip_to_show = true;
+
+    OverlayConfig desktop;
+    desktop.name = L"MainDesktop";
+    desktop.capture_mode = CaptureMode::DXGI;
+    desktop.monitor_index = 0;
+    desktop.width_meters = 1.5f;
+    desktop.opacity = 0.85f;
+    desktop.pos_x = 0.0f;
+    desktop.pos_y = 1.5f;
+    desktop.pos_z = -1.5f;
+    cfg.overlays.push_back(desktop);
+
+    OverlayConfig browser;
+    browser.name = L"BrowserWindow";
+    browser.capture_mode = CaptureMode::WGC;
+    browser.window_title = L"Firefox";
+    browser.width_meters = 1.2f;
+    browser.opacity = 0.90f;
+    browser.pos_x = 0.5f;
+    browser.pos_y = 1.5f;
+    browser.pos_z = -1.5f;
+    cfg.overlays.push_back(browser);
+
+    return cfg;
+}
+
 bool ConfigManager::Load(std::wstring_view path) {
     std::wifstream file{std::wstring(path)};
     if (!file) {

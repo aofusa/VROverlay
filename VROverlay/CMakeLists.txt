@@ -29,12 +29,14 @@ FetchContent_Declare(
     GIT_TAG master
     GIT_SHALLOW TRUE
 )
-set(BUILD_SHARED OFF CACHE BOOL "" FORCE)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(openvr D3D12MemoryAllocator)
 
 set(CMAKE_ASM_NASM_COMPILER ${NASM_EXE})
 set(CMAKE_ASM_NASM_FLAGS "-f win64 -DWIN64")
 enable_language(ASM_NASM)
+
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBinary.cmake)
 
 function(compile_hlsl SHADER_FILE TYPE ENTRY)
     get_filename_component(SHADER_NAME ${SHADER_FILE} NAME_WE)
@@ -57,7 +59,44 @@ compile_hlsl(TransparencyCS.hlsl cs_6_6 CSMain)
 compile_hlsl(OverlayPS.hlsl ps_6_6 PSMain)
 compile_hlsl(WristHUD.mesh.hlsl ms_6_6 MeshMain)
 
-add_custom_target(Shaders DEPENDS ${SHADER_CSOS})
+set(EMBEDDED_SHADER_SOURCES
+    ${CMAKE_CURRENT_BINARY_DIR}/transparency_cs_gen.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/overlay_ps_gen.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/wrist_hud_ms_gen.cpp
+)
+
+add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/transparency_cs_gen.cpp
+    COMMAND ${CMAKE_COMMAND}
+        -DINPUT=${CMAKE_CURRENT_BINARY_DIR}/shaders/TransparencyCS.cso
+        -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/transparency_cs_gen.cpp
+        -DSYMBOL=transparency_cs
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBinaryScript.cmake
+    DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/shaders/TransparencyCS.cso
+    COMMENT "Embedding TransparencyCS.cso"
+)
+
+add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/overlay_ps_gen.cpp
+    COMMAND ${CMAKE_COMMAND}
+        -DINPUT=${CMAKE_CURRENT_BINARY_DIR}/shaders/OverlayPS.cso
+        -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/overlay_ps_gen.cpp
+        -DSYMBOL=overlay_ps
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBinaryScript.cmake
+    DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/shaders/OverlayPS.cso
+    COMMENT "Embedding OverlayPS.cso"
+)
+
+add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/wrist_hud_ms_gen.cpp
+    COMMAND ${CMAKE_COMMAND}
+        -DINPUT=${CMAKE_CURRENT_BINARY_DIR}/shaders/WristHUD.cso
+        -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/wrist_hud_ms_gen.cpp
+        -DSYMBOL=wrist_hud_ms
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBinaryScript.cmake
+    DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/shaders/WristHUD.cso
+    COMMENT "Embedding WristHUD.cso"
+)
 
 set(SOURCES
     main.cpp
@@ -69,6 +108,7 @@ set(SOURCES
     GPU/ShaderCompiler.cpp
     GPU/TransparencyProcessor.cpp
     GPU/WristHUDRenderer.cpp
+    GPU/EmbeddedShaders.cpp
     OpenVRBridge/VROverlayManager.cpp
     OpenVRBridge/VRInputMonitor.cpp
     SystemMonitor/BatteryPoller.cpp
@@ -82,7 +122,10 @@ set(SOURCES
 set(ASM_SOURCES SystemMonitor/SIMDFormatter.asm)
 
 add_executable(VROverlay WIN32 ${SOURCES} ${ASM_SOURCES})
-add_dependencies(VROverlay Shaders)
+
+add_custom_target(embedded_shader_sources DEPENDS ${EMBEDDED_SHADER_SOURCES})
+add_dependencies(VROverlay embedded_shader_sources)
+set_source_files_properties(${EMBEDDED_SHADER_SOURCES} PROPERTIES GENERATED TRUE)
 
 target_include_directories(VROverlay PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
@@ -123,15 +166,6 @@ target_link_libraries(VROverlay PRIVATE
     dwmapi
     shlwapi
     user32 gdi32 shell32 ole32 oleaut32 comctl32
-)
-
-add_custom_command(TARGET VROverlay POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-            "${CMAKE_CURRENT_BINARY_DIR}/shaders"
-            "$<TARGET_FILE_DIR:VROverlay>/shaders"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CMAKE_CURRENT_SOURCE_DIR}/VROverlay.ini"
-            "$<TARGET_FILE_DIR:VROverlay>/VROverlay.ini"
 )
 
 add_subdirectory(tests)

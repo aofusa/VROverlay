@@ -4,7 +4,6 @@
 #include "GPU/ResourcePool.h"
 
 #include <d3d12.h>
-#include <filesystem>
 #include <wrl/client.h>
 
 namespace vro {
@@ -13,7 +12,7 @@ class TransparencyProcessor {
 public:
     explicit TransparencyProcessor(D3D12Device& device);
 
-    bool Initialize(const std::filesystem::path& shader_dir);
+    bool Initialize();
     void Shutdown();
 
     bool Process(
@@ -27,7 +26,7 @@ public:
 
 private:
     bool CreateRootSignature();
-    bool CreatePipeline(const std::filesystem::path& shader_dir);
+    bool CreatePipeline();
     void Transition(
         ID3D12GraphicsCommandList* cmd,
         ID3D12Resource* res,

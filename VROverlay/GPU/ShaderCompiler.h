@@ -3,9 +3,8 @@
 #include <d3d12.h>
 #include <wrl/client.h>
 
-#include <cstdint>
+#include <cstddef>
 #include <filesystem>
-#include <string>
 #include <vector>
 
 namespace vro {
@@ -14,6 +13,11 @@ class ShaderCompiler {
 public:
     static bool LoadCSO(
         const std::filesystem::path& path,
+        Microsoft::WRL::ComPtr<ID3DBlob>& out);
+
+    static bool LoadCSOFromMemory(
+        const void* data,
+        size_t size,
         Microsoft::WRL::ComPtr<ID3DBlob>& out);
 
     static bool CreateComputePSO(

@@ -2,10 +2,14 @@ set(TEST_SOURCES
     test_main.cpp
     test_ring_buffer.cpp
     test_config.cpp
+    test_default_config.cpp
+    test_embedded_shaders.cpp
     test_clock_battery.cpp
     test_simd_formatter.cpp
     test_thread_affinity.cpp
     ../Config/ConfigManager.cpp
+    ../GPU/ShaderCompiler.cpp
+    ../GPU/EmbeddedShaders.cpp
     ../SystemMonitor/BatteryPoller.cpp
     ../SystemMonitor/ClockReader.cpp
     ../include/ThreadAffinity.cpp
@@ -13,14 +17,18 @@ set(TEST_SOURCES
 )
 
 add_executable(VROverlayTests ${TEST_SOURCES})
+add_dependencies(VROverlayTests embedded_shader_sources)
 
 set_target_properties(VROverlayTests PROPERTIES
     MSVC_RUNTIME_LIBRARY "MultiThreaded"
 )
 
+set_source_files_properties(${EMBEDDED_SHADER_SOURCES} PROPERTIES GENERATED TRUE)
+
 target_include_directories(VROverlayTests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/..
     ${CMAKE_CURRENT_SOURCE_DIR}/../include
+    ${CMAKE_BINARY_DIR}
 )
 
 target_compile_options(VROverlayTests PRIVATE
@@ -37,4 +45,4 @@ target_compile_options(VROverlayTests PRIVATE
 
 string(REPLACE "/RTC1" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
 
-target_link_libraries(VROverlayTests PRIVATE ntdll)
+target_link_libraries(VROverlayTests PRIVATE ntdll d3dcompiler)
