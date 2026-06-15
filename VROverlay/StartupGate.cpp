@@ -1,6 +1,7 @@
 #include "include/AppMain.h"
 #include "include/ConsoleLog.h"
 #include "include/CpuFeatures.h"
+#include "include/SimdDispatch.h"
 
 #include <Windows.h>
 
@@ -18,17 +19,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         cpu.os_avx512_enabled ? "yes" : "no");
 
     if (!vro::CpuMeetsMinimumRequirements(cpu)) {
-        if (!cpu.avx512f) {
-            vro::log::Error("AVX-512 (AVX512F) is not supported by this CPU.");
-        }
-        if (!cpu.os_avx512_enabled) {
-            vro::log::Error("AVX-512 is not enabled by the operating system (XCR0).");
-        }
-        vro::log::Error("VROverlay requires AVX-512 and cannot start on this system.");
+        vro::log::Error("AVX2 is not supported by this CPU.");
+        vro::log::Error("VROverlay requires at least AVX2 and cannot start on this system.");
         vro::log::Shutdown();
         return 2;
     }
 
-    vro::log::Info("AVX-512 requirement satisfied; entering main initialization");
+    vro::simd::Initialize(cpu);
+    vro::log::Info("SIMD tier selected: %s", vro::simd::ActiveTierName());
     return vro::RunVROverlay(instance);
 }

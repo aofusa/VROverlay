@@ -12,7 +12,7 @@
 #include "UI/SystemTray.h"
 #include "include/AppMain.h"
 #include "include/ConsoleLog.h"
-#include "include/CpuFeatures.h"
+#include "include/SimdDispatch.h"
 #include "include/ThreadAffinity.h"
 
 #ifndef NOMINMAX
@@ -116,7 +116,7 @@ void MonitorThreadProc(
                 const auto bat = battery.Poll();
                 if (bat.present) {
                     wchar_t pct[8]{};
-                    FormatUIntPercent_AVX512(static_cast<uint32_t>(bat.percent), pct);
+                    vro::simd::FormatUIntPercent(static_cast<uint32_t>(bat.percent), pct);
                     std::wstring label = bat.charging ? L"+" : L"";
                     label += pct;
                     lines.push_back({label});
@@ -181,7 +181,7 @@ namespace vro {
 int RunVROverlay(HINSTANCE instance) {
     SetUnhandledExceptionFilter(UnhandledExceptionLogger);
 
-    vro::log::Info("VROverlay starting");
+    vro::log::Info("VROverlay starting (SIMD tier: %s)", vro::simd::ActiveTierName());
     LogStartupBanner();
 
     vro::DisablePowerThrottling();

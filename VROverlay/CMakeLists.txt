@@ -119,6 +119,8 @@ set(SOURCES
     include/ThreadAffinity.cpp
     include/ConsoleLog.cpp
     include/CpuFeatures.cpp
+    include/SimdDispatch.cpp
+    SystemMonitor/SIMDFormatter_avx512.cpp
     ${d3d12memoryallocator_SOURCE_DIR}/src/D3D12MemAlloc.cpp
 )
 
@@ -134,9 +136,15 @@ set(VROVERLAY_GATE_SOURCES
     StartupGate.cpp
     include/ConsoleLog.cpp
     include/CpuFeatures.cpp
+    include/SimdDispatch.cpp
 )
 set_source_files_properties(${VROVERLAY_GATE_SOURCES} PROPERTIES
     COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CXX>:/arch:AVX>"
+)
+
+set(VROVERLAY_AVX512_SOURCES SystemMonitor/SIMDFormatter_avx512.cpp)
+set_source_files_properties(${VROVERLAY_AVX512_SOURCES} PROPERTIES
+    COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CXX>:/arch:AVX512>"
 )
 
 target_include_directories(VROverlay PRIVATE
@@ -150,7 +158,7 @@ target_include_directories(VROverlay PRIVATE
 target_compile_options(VROverlay PRIVATE
     "$<$<COMPILE_LANGUAGE:CXX>:/O2>"
     "$<$<COMPILE_LANGUAGE:CXX>:/GL>"
-    "$<$<COMPILE_LANGUAGE:CXX>:/arch:AVX512>"
+    "$<$<COMPILE_LANGUAGE:CXX>:/arch:AVX2>"
     "$<$<COMPILE_LANGUAGE:CXX>:/fp:fast>"
     "$<$<COMPILE_LANGUAGE:CXX>:/GR->"
     "$<$<COMPILE_LANGUAGE:CXX>:/EHsc>"

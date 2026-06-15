@@ -12,5 +12,6 @@ struct CpuFeatures {
 
 [[nodiscard]] CpuFeatures DetectCpuFeatures() noexcept;
 [[nodiscard]] bool CpuMeetsMinimumRequirements(const CpuFeatures& features) noexcept;
+[[nodiscard]] bool CpuSupportsAvx512(const CpuFeatures& features) noexcept;
 
 }  // namespace vro

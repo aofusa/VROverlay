@@ -44,6 +44,10 @@ CpuFeatures DetectCpuFeatures() noexcept {
 }
 
 bool CpuMeetsMinimumRequirements(const CpuFeatures& features) noexcept {
+    return features.avx2;
+}
+
+bool CpuSupportsAvx512(const CpuFeatures& features) noexcept {
     return features.avx512f && features.os_avx512_enabled;
 }
 

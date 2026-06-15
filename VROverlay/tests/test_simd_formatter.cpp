@@ -1,4 +1,5 @@
-#include "SystemMonitor/SIMDFormatter.h"
+#include "include/CpuFeatures.h"
+#include "include/SimdDispatch.h"
 
 #include <cstdio>
 #include <cstring>
@@ -17,25 +18,27 @@ int expect(bool cond, const char* msg) {
 
 int test_simd_formatter() {
     int failed = 0;
+    const auto cpu = vro::DetectCpuFeatures();
+    vro::simd::Initialize(cpu);
 
     wchar_t time_buf[8]{};
-    FormatTimeHHMM_AVX512(14, 5, time_buf);
+    vro::simd::FormatTimeHHMM(14, 5, time_buf);
     failed += expect(time_buf[0] == L'1' && time_buf[1] == L'4' && time_buf[2] == L':' &&
                      time_buf[3] == L'0' && time_buf[4] == L'5', "time 14:05");
 
-    FormatTimeHHMM_AVX512(9, 3, time_buf);
+    vro::simd::FormatTimeHHMM(9, 3, time_buf);
     failed += expect(time_buf[0] == L'0' && time_buf[1] == L'9' && time_buf[2] == L':' &&
                      time_buf[3] == L'0' && time_buf[4] == L'3', "time 09:03");
 
     wchar_t pct_buf[8]{};
-    FormatUIntPercent_AVX512(75, pct_buf);
+    vro::simd::FormatUIntPercent(75, pct_buf);
     failed += expect(pct_buf[0] == L'7' && pct_buf[1] == L'5' && pct_buf[2] == L'%', "percent 75");
 
-    FormatUIntPercent_AVX512(100, pct_buf);
+    vro::simd::FormatUIntPercent(100, pct_buf);
     failed += expect(wcscmp(pct_buf, L"100%") == 0, "percent 100");
 
     if (failed == 0) {
-        std::printf("PASS: simd_formatter\n");
+        std::printf("PASS: simd_formatter (%s)\n", vro::simd::ActiveTierName());
     }
     return failed > 0 ? 1 : 0;
 }

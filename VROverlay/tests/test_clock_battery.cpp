@@ -1,5 +1,7 @@
 #include "SystemMonitor/BatteryPoller.h"
 #include "SystemMonitor/ClockReader.h"
+#include "include/CpuFeatures.h"
+#include "include/SimdDispatch.h"
 
 #include <cstdio>
 
@@ -17,6 +19,7 @@ int expect(bool cond, const char* msg) {
 
 int test_clock_battery() {
     int failed = 0;
+    vro::simd::Initialize(vro::DetectCpuFeatures());
 
     vro::ClockReader clock;
     const auto t = clock.Poll();

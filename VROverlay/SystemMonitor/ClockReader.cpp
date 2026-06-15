@@ -1,5 +1,5 @@
 #include "SystemMonitor/ClockReader.h"
-#include "SystemMonitor/SIMDFormatter.h"
+#include "include/SimdDispatch.h"
 
 #include <Windows.h>
 
@@ -13,7 +13,7 @@ ClockState ClockReader::Poll() noexcept {
     FileTimeToSystemTime(&ft, &st);
 
     wchar_t buf[8]{};
-    FormatTimeHHMM_AVX512(st.wHour, st.wMinute, buf);
+    vro::simd::FormatTimeHHMM(st.wHour, st.wMinute, buf);
 
     cached_.hour = st.wHour;
     cached_.minute = st.wMinute;

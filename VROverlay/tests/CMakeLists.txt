@@ -18,7 +18,10 @@ set(TEST_SOURCES
     ../SystemMonitor/ClockReader.cpp
     ../include/ThreadAffinity.cpp
     ../include/CpuFeatures.cpp
+    ../include/SimdDispatch.cpp
+    ../include/ConsoleLog.cpp
     ../SystemMonitor/SIMDFormatter.asm
+    ../SystemMonitor/SIMDFormatter_avx512.cpp
     ${d3d12memoryallocator_SOURCE_DIR}/src/D3D12MemAlloc.cpp
 )
 
@@ -40,7 +43,7 @@ target_include_directories(VROverlayTests PRIVATE
 
 target_compile_options(VROverlayTests PRIVATE
     "$<$<COMPILE_LANGUAGE:CXX>:/O2>"
-    "$<$<COMPILE_LANGUAGE:CXX>:/arch:AVX512>"
+    "$<$<COMPILE_LANGUAGE:CXX>:/arch:AVX2>"
     "$<$<COMPILE_LANGUAGE:CXX>:/EHsc>"
     "$<$<COMPILE_LANGUAGE:CXX>:/W4>"
     "$<$<COMPILE_LANGUAGE:CXX>:/permissive->"
@@ -48,6 +51,13 @@ target_compile_options(VROverlayTests PRIVATE
     "$<$<COMPILE_LANGUAGE:CXX>:/DWIN32_LEAN_AND_MEAN>"
     "$<$<COMPILE_LANGUAGE:CXX>:/DUNICODE>"
     "$<$<COMPILE_LANGUAGE:CXX>:/D_UNICODE>"
+)
+
+set_source_files_properties(../SystemMonitor/SIMDFormatter_avx512.cpp PROPERTIES
+    COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CXX>:/arch:AVX512>"
+)
+set_source_files_properties(../include/SimdDispatch.cpp PROPERTIES
+    COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CXX>:/arch:AVX>"
 )
 
 string(REPLACE "/RTC1" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")

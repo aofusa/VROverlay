@@ -1,8 +1,8 @@
 section .text
-global FormatTimeHHMM_AVX512
-global FormatUIntPercent_AVX512
+global FormatTimeHHMM_AVX2
+global FormatUIntPercent_AVX2
 
-FormatTimeHHMM_AVX512:
+FormatTimeHHMM_AVX2:
     ; rcx = hour, rdx = minute, r8 = output WCHAR*
     push    rbx
     mov     r9d, ecx        ; save hour
@@ -49,7 +49,7 @@ FormatTimeHHMM_AVX512:
     pop     rbx
     ret
 
-FormatUIntPercent_AVX512:
+FormatUIntPercent_AVX2:
     ; rcx = value, rdx = output WCHAR*
     push    rbx
     mov     eax, ecx
