@@ -14,12 +14,29 @@ bool WristHUDRenderer::Initialize(uint32_t width, uint32_t height) {
     }
 
     auto* d3d = device_.Device();
+
+    D3D12_RESOURCE_DESC tex_desc{};
+    tex_desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    tex_desc.Width = width;
+    tex_desc.Height = height;
+    tex_desc.DepthOrArraySize = 1;
+    tex_desc.MipLevels = 1;
+    tex_desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    tex_desc.SampleDesc.Count = 1;
+    tex_desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+
+    UINT64 row_size = 0;
+    UINT num_rows = 0;
+    d3d->GetCopyableFootprints(
+        &tex_desc, 0, 1, 0, nullptr, &num_rows, &row_size, &upload_size_);
+    row_pitch_ = static_cast<uint32_t>(row_size);
+
     D3D12_HEAP_PROPERTIES upload_heap{};
     upload_heap.Type = D3D12_HEAP_TYPE_UPLOAD;
 
     D3D12_RESOURCE_DESC upload_desc{};
     upload_desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    upload_desc.Width = width * height * 4;
+    upload_desc.Width = upload_size_;
     upload_desc.Height = 1;
     upload_desc.DepthOrArraySize = 1;
     upload_desc.MipLevels = 1;
@@ -38,22 +55,43 @@ bool WristHUDRenderer::Initialize(uint32_t width, uint32_t height) {
 
     D3D12_HEAP_PROPERTIES default_heap{};
     default_heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-    D3D12_RESOURCE_DESC tex_desc{};
-    tex_desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-    tex_desc.Width = width;
-    tex_desc.Height = height;
-    tex_desc.DepthOrArraySize = 1;
-    tex_desc.MipLevels = 1;
-    tex_desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-    tex_desc.SampleDesc.Count = 1;
-    tex_desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
 
-    return SUCCEEDED(d3d->CreateCommittedResource(
-        &default_heap, D3D12_HEAP_FLAG_NONE, &tex_desc,
-        D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&hud_texture_)));
+    if (FAILED(d3d->CreateCommittedResource(
+            &default_heap, D3D12_HEAP_FLAG_NONE, &tex_desc,
+            D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&hud_texture_)))) {
+        return false;
+    }
+
+    return CreateCopyContext();
+}
+
+bool WristHUDRenderer::CreateCopyContext() {
+    auto* d3d = device_.Device();
+    if (FAILED(d3d->CreateCommandAllocator(
+            D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&copy_alloc_)))) {
+        return false;
+    }
+    if (FAILED(d3d->CreateCommandList(
+            0, D3D12_COMMAND_LIST_TYPE_DIRECT, copy_alloc_.Get(), nullptr,
+            IID_PPV_ARGS(&copy_list_)))) {
+        return false;
+    }
+    copy_list_->Close();
+    if (FAILED(d3d->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&copy_fence_)))) {
+        return false;
+    }
+    copy_event_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    return copy_event_ != nullptr;
 }
 
 void WristHUDRenderer::Shutdown() {
+    if (copy_event_) {
+        CloseHandle(copy_event_);
+        copy_event_ = nullptr;
+    }
+    copy_fence_.Reset();
+    copy_list_.Reset();
+    copy_alloc_.Reset();
     if (upload_mapped_) {
         upload_buffer_->Unmap(0, nullptr);
         upload_mapped_ = nullptr;
@@ -61,6 +99,7 @@ void WristHUDRenderer::Shutdown() {
     font_atlas_.Reset();
     upload_buffer_.Reset();
     hud_texture_.Reset();
+    texture_ready_ = false;
 }
 
 bool WristHUDRenderer::CreateFontAtlas() {
@@ -115,6 +154,9 @@ void WristHUDRenderer::DrawGlyph(
     } else if (ch == L'%') {
         static const uint8_t pct[] = {0x23, 0x13, 0x08, 0x64, 0x62, 0, 0};
         pattern = pct;
+    } else if (ch == L'+') {
+        static const uint8_t plus[] = {0x08, 0x08, 0x3E, 0x08, 0x08, 0, 0};
+        pattern = plus;
     } else {
         static const uint8_t dash[] = {0x08, 0x08, 0x08, 0x08, 0, 0, 0};
         pattern = dash;
@@ -125,12 +167,73 @@ void WristHUDRenderer::DrawGlyph(
             if (pattern[row] & (1u << (7 - col))) {
                 const uint32_t px = x + col;
                 const uint32_t py = y + row + 1;
-                if (px < stride && py < 64) {
+                if (px < stride && py < height_) {
                     pixels[py * stride + px] = 0xFFFFFFFF;
                 }
             }
         }
     }
+}
+
+bool WristHUDRenderer::UploadPixelsToGpu() {
+    if (!upload_mapped_ || !copy_list_ || !hud_texture_) {
+        return false;
+    }
+
+    copy_alloc_->Reset();
+    copy_list_->Reset(copy_alloc_.Get(), nullptr);
+
+    if (texture_ready_) {
+        D3D12_RESOURCE_BARRIER barrier{};
+        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        barrier.Transition.pResource = hud_texture_.Get();
+        barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COMMON;
+        barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+        barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        copy_list_->ResourceBarrier(1, &barrier);
+    }
+
+    D3D12_TEXTURE_COPY_LOCATION dst{};
+    dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    dst.pResource = hud_texture_.Get();
+    dst.SubresourceIndex = 0;
+
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+    footprint.Footprint.Width = width_;
+    footprint.Footprint.Height = height_;
+    footprint.Footprint.Depth = 1;
+    footprint.Footprint.RowPitch = row_pitch_;
+    footprint.Footprint.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+
+    D3D12_TEXTURE_COPY_LOCATION src{};
+    src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    src.pResource = upload_buffer_.Get();
+    src.PlacedFootprint = footprint;
+
+    copy_list_->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+
+    D3D12_RESOURCE_BARRIER done{};
+    done.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    done.Transition.pResource = hud_texture_.Get();
+    done.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+    done.Transition.StateAfter = D3D12_RESOURCE_STATE_COMMON;
+    done.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    copy_list_->ResourceBarrier(1, &done);
+
+    copy_list_->Close();
+
+    ID3D12CommandList* lists[] = {copy_list_.Get()};
+    device_.DirectQueue()->ExecuteCommandLists(1, lists);
+
+    ++copy_fence_value_;
+    device_.DirectQueue()->Signal(copy_fence_.Get(), copy_fence_value_);
+    if (copy_fence_->GetCompletedValue() < copy_fence_value_) {
+        copy_fence_->SetEventOnCompletion(copy_fence_value_, copy_event_);
+        WaitForSingleObject(copy_event_, INFINITE);
+    }
+
+    texture_ready_ = true;
+    return true;
 }
 
 bool WristHUDRenderer::UpdateTexture(
@@ -140,17 +243,27 @@ bool WristHUDRenderer::UpdateTexture(
         return false;
     }
 
-    auto* dst = static_cast<uint32_t*>(upload_mapped_);
-    std::fill(dst, dst + width_ * height_, 0xC0202030);
-
+    std::vector<uint32_t> pixels(width_ * height_, 0xC0202030);
     uint32_t y = 8;
     for (const auto& line : lines) {
         uint32_t x = 8;
         for (wchar_t ch : line.text) {
-            DrawGlyph(ch, x, y, dst, width_);
+            DrawGlyph(ch, x, y, pixels.data(), width_);
             x += 8;
         }
         y += static_cast<uint32_t>(16 + line.y_offset);
+    }
+
+    auto* dst_bytes = static_cast<uint8_t*>(upload_mapped_);
+    for (uint32_t row = 0; row < height_; ++row) {
+        std::memcpy(
+            dst_bytes + static_cast<size_t>(row) * row_pitch_,
+            pixels.data() + static_cast<size_t>(row) * width_,
+            static_cast<size_t>(width_) * sizeof(uint32_t));
+    }
+
+    if (!UploadPixelsToGpu()) {
+        return false;
     }
 
     out_texture = hud_texture_;

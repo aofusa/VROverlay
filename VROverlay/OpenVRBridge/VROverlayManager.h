@@ -33,6 +33,7 @@ public:
     void SetOverlayOpacity(size_t index, float alpha);
     void UpdateWristHudTexture(ID3D12Resource* texture);
     void SetWristHudVisible(bool visible);
+    void UpdateTrackingTransforms();
 
     void StartEventThread();
     void StopEventThread();
@@ -42,12 +43,16 @@ public:
 
 private:
     void EventThreadProc();
-    vr::HmdMatrix34_t MakeTransform(const OverlayConfig& cfg) const;
+    vr::HmdMatrix34_t MakeHeadAnchoredTransform(const OverlayConfig& cfg) const;
+    vr::HmdMatrix34_t MakeLeftWristTransform() const;
     uint32_t FindLeftController() const;
+    bool GetHmdPose(vr::TrackedDevicePose_t& out) const;
 
     D3D12Device& device_;
     std::vector<DesktopOverlay> overlays_;
     vr::VROverlayHandle_t wrist_handle_ = vr::k_ulOverlayHandleInvalid;
+    vr::HmdMatrix34_t wrist_transform_{};
+    bool wrist_visible_ = false;
     std::atomic<bool> available_{false};
     std::atomic<bool> running_{false};
     std::thread event_thread_;

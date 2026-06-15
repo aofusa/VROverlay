@@ -153,6 +153,7 @@ void OpenVRThreadProc(
     while (g_running.load()) {
         if (vr.IsAvailable()) {
             input.Update();
+            vr.UpdateTrackingTransforms();
             vro::RenderedOverlayFrame frame{};
             while (router.PopRenderedFrame(frame)) {
                 vr.SetOverlayTexture(
@@ -161,8 +162,13 @@ void OpenVRThreadProc(
                     frame.opacity);
                 pool.ReleaseSlot(frame.processed.slot);
             }
-            if (config.wrist_hud.flip_to_show) {
-                vr.SetWristHudVisible(input.WristFlipped());
+            if (config.wrist_hud.enabled) {
+                const bool visible = config.wrist_hud.flip_to_show
+                    ? input.WristFlipped()
+                    : true;
+                vr.SetWristHudVisible(visible);
+            } else {
+                vr.SetWristHudVisible(false);
             }
         } else {
             vro::RenderedOverlayFrame frame{};

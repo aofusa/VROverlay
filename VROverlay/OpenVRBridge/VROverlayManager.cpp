@@ -3,6 +3,8 @@
 #include "include/ThreadAffinity.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 
 namespace vro {
 namespace {
@@ -17,9 +19,16 @@ std::string WideToUtf8(const std::wstring& text) {
     return out;
 }
 
+float OverlayForwardDistance(const OverlayConfig& cfg) {
+    const float configured = std::abs(cfg.pos_z);
+    return configured > 0.1f ? configured : 1.5f;
+}
+
 }  // namespace
 
-VROverlayManager::VROverlayManager(D3D12Device& device) : device_(device) {}
+VROverlayManager::VROverlayManager(D3D12Device& device) : device_(device) {
+    wrist_transform_ = MakeLeftWristTransform();
+}
 
 VROverlayManager::~VROverlayManager() {
     Shutdown();
@@ -56,6 +65,65 @@ void VROverlayManager::Shutdown() {
     }
 }
 
+bool VROverlayManager::GetHmdPose(vr::TrackedDevicePose_t& out) const {
+    std::array<vr::TrackedDevicePose_t, vr::k_unMaxTrackedDeviceCount> poses{};
+    vr::VRSystem()->GetDeviceToAbsoluteTrackingPose(
+        vr::TrackingUniverseStanding, 0.0f, poses.data(), vr::k_unMaxTrackedDeviceCount);
+    const auto& pose = poses[vr::k_unTrackedDeviceIndex_Hmd];
+    if (!pose.bPoseIsValid) {
+        return false;
+    }
+    out = pose;
+    return true;
+}
+
+vr::HmdMatrix34_t VROverlayManager::MakeHeadAnchoredTransform(const OverlayConfig& cfg) const {
+    vr::TrackedDevicePose_t hmd_pose{};
+    vr::HmdMatrix34_t transform{};
+    transform.m[0][0] = 1.0f;
+    transform.m[1][1] = 1.0f;
+    transform.m[2][2] = 1.0f;
+
+    if (!GetHmdPose(hmd_pose)) {
+        transform.m[0][3] = cfg.pos_x;
+        transform.m[1][3] = cfg.pos_y;
+        transform.m[2][3] = cfg.pos_z;
+        return transform;
+    }
+
+    const auto& hmd = hmd_pose.mDeviceToAbsoluteTracking;
+    transform = hmd;
+
+    const float distance = OverlayForwardDistance(cfg);
+    const float forward_x = -hmd.m[0][2];
+    const float forward_y = -hmd.m[1][2];
+    const float forward_z = -hmd.m[2][2];
+    const float right_x = hmd.m[0][0];
+    const float right_y = hmd.m[1][0];
+    const float right_z = hmd.m[2][0];
+    const float up_x = hmd.m[0][1];
+    const float up_y = hmd.m[1][1];
+    const float up_z = hmd.m[2][1];
+
+    transform.m[0][3] = hmd.m[0][3] + forward_x * distance + right_x * cfg.pos_x + up_x * cfg.pos_y;
+    transform.m[1][3] = hmd.m[1][3] + forward_y * distance + right_y * cfg.pos_x + up_y * cfg.pos_y;
+    transform.m[2][3] = hmd.m[2][3] + forward_z * distance + right_z * cfg.pos_x + up_z * cfg.pos_y;
+    return transform;
+}
+
+vr::HmdMatrix34_t VROverlayManager::MakeLeftWristTransform() const {
+    vr::HmdMatrix34_t wrist{};
+    wrist.m[0][0] = 1.0f;
+    wrist.m[1][1] = 0.0f;
+    wrist.m[1][2] = 1.0f;
+    wrist.m[2][1] = -1.0f;
+    wrist.m[2][2] = 0.0f;
+    wrist.m[0][3] = 0.05f;
+    wrist.m[1][3] = -0.03f;
+    wrist.m[2][3] = 0.02f;
+    return wrist;
+}
+
 bool VROverlayManager::CreateOverlays(const std::vector<OverlayConfig>& configs) {
     if (!available_) {
         return false;
@@ -73,22 +141,12 @@ bool VROverlayManager::CreateOverlays(const std::vector<OverlayConfig>& configs)
         }
         overlay->SetOverlayWidthInMeters(ov.handle, cfg.width_meters);
         overlay->SetOverlayAlpha(ov.handle, cfg.opacity);
-        const auto transform = MakeTransform(cfg);
+        const auto transform = MakeHeadAnchoredTransform(cfg);
         overlay->SetOverlayTransformAbsolute(ov.handle, vr::TrackingUniverseStanding, &transform);
+        overlay->ShowOverlay(ov.handle);
         overlays_.push_back(ov);
     }
     return !overlays_.empty();
-}
-
-vr::HmdMatrix34_t VROverlayManager::MakeTransform(const OverlayConfig& cfg) const {
-    vr::HmdMatrix34_t m{};
-    m.m[0][0] = 1.0f;
-    m.m[1][1] = 1.0f;
-    m.m[2][2] = 1.0f;
-    m.m[0][3] = cfg.pos_x;
-    m.m[1][3] = cfg.pos_y;
-    m.m[2][3] = cfg.pos_z;
-    return m;
 }
 
 uint32_t VROverlayManager::FindLeftController() const {
@@ -113,20 +171,34 @@ bool VROverlayManager::CreateWristHud(const WristHudConfig& config) {
         return false;
     }
     overlay->SetOverlayWidthInMeters(wrist_handle_, config.width_meters);
+    overlay->SetOverlayAlpha(wrist_handle_, 1.0f);
+    wrist_visible_ = !config.flip_to_show;
+    if (wrist_visible_) {
+        overlay->ShowOverlay(wrist_handle_);
+    }
+    log::Info("Wrist HUD overlay created");
+    return true;
+}
 
-    vr::HmdMatrix34_t wrist{};
-    wrist.m[0][0] = 1.0f;
-    wrist.m[1][1] = 1.0f;
-    wrist.m[2][2] = 1.0f;
-    wrist.m[0][3] = -0.05f;
-    wrist.m[1][3] = 0.0f;
-    wrist.m[2][3] = 0.05f;
+void VROverlayManager::UpdateTrackingTransforms() {
+    if (!available_) {
+        return;
+    }
+
+    auto* overlay = vr::VROverlay();
+    for (auto& ov : overlays_) {
+        const auto transform = MakeHeadAnchoredTransform(ov.config);
+        overlay->SetOverlayTransformAbsolute(ov.handle, vr::TrackingUniverseStanding, &transform);
+    }
+
+    if (wrist_handle_ == vr::k_ulOverlayHandleInvalid) {
+        return;
+    }
 
     const uint32_t left = FindLeftController();
     if (left != vr::k_unTrackedDeviceIndexInvalid) {
-        overlay->SetOverlayTransformTrackedDeviceRelative(wrist_handle_, left, &wrist);
+        overlay->SetOverlayTransformTrackedDeviceRelative(wrist_handle_, left, &wrist_transform_);
     }
-    return true;
 }
 
 void VROverlayManager::SetOverlayTexture(size_t index, ID3D12Resource* texture, float opacity) {
@@ -144,6 +216,7 @@ void VROverlayManager::SetOverlayTexture(size_t index, ID3D12Resource* texture, 
     auto* overlay = vr::VROverlay();
     overlay->SetOverlayTexture(overlays_[index].handle, &vr_tex);
     overlay->SetOverlayAlpha(overlays_[index].handle, opacity);
+    overlay->ShowOverlay(overlays_[index].handle);
 }
 
 void VROverlayManager::SetOverlayOpacity(size_t index, float alpha) {
@@ -160,6 +233,7 @@ void VROverlayManager::SetWristHudVisible(bool visible) {
     if (!available_ || wrist_handle_ == vr::k_ulOverlayHandleInvalid) {
         return;
     }
+    wrist_visible_ = visible;
     if (visible) {
         vr::VROverlay()->ShowOverlay(wrist_handle_);
     } else {
@@ -173,13 +247,16 @@ void VROverlayManager::UpdateWristHudTexture(ID3D12Resource* texture) {
     }
     vr::D3D12TextureData_t tex_data{
         .m_pResource = texture,
-        .m_pCommandQueue = device_.ComputeQueue(),
+        .m_pCommandQueue = device_.DirectQueue(),
         .m_nNodeMask = 0};
     vr::Texture_t vr_tex{
         .handle = &tex_data,
         .eType = vr::TextureType_DirectX12,
         .eColorSpace = vr::ColorSpace_Auto};
     vr::VROverlay()->SetOverlayTexture(wrist_handle_, &vr_tex);
+    if (wrist_visible_) {
+        vr::VROverlay()->ShowOverlay(wrist_handle_);
+    }
 }
 
 void VROverlayManager::StartEventThread() {
