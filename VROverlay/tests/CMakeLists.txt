@@ -40,7 +40,7 @@ target_include_directories(VROverlayTests PRIVATE
 
 target_compile_options(VROverlayTests PRIVATE
     "$<$<COMPILE_LANGUAGE:CXX>:/O2>"
-    "$<$<COMPILE_LANGUAGE:CXX>:/arch:AVX2>"
+    "$<$<COMPILE_LANGUAGE:CXX>:/arch:AVX512>"
     "$<$<COMPILE_LANGUAGE:CXX>:/EHsc>"
     "$<$<COMPILE_LANGUAGE:CXX>:/W4>"
     "$<$<COMPILE_LANGUAGE:CXX>:/permissive->"

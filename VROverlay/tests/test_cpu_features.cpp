@@ -21,6 +21,8 @@ int test_cpu_features() {
     failed += expect(cpu.sse42, "sse4.2 on host cpu");
     failed += expect(cpu.avx, "avx on host cpu");
     failed += expect(cpu.avx2, "avx2 on host cpu");
+    failed += expect(cpu.avx512f, "avx512f on host cpu");
+    failed += expect(cpu.os_avx512_enabled, "os avx512 enabled on host");
     failed += expect(vro::CpuMeetsMinimumRequirements(cpu), "minimum cpu requirements");
 
     if (failed == 0) {

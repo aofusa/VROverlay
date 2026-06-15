@@ -10,6 +10,7 @@
 #include "SystemMonitor/ClockReader.h"
 #include "SystemMonitor/SIMDFormatter.h"
 #include "UI/SystemTray.h"
+#include "include/AppMain.h"
 #include "include/ConsoleLog.h"
 #include "include/CpuFeatures.h"
 #include "include/ThreadAffinity.h"
@@ -43,7 +44,7 @@ LONG WINAPI UnhandledExceptionLogger(EXCEPTION_POINTERS* info) {
                 "Unhandled EXCEPTION_ILLEGAL_INSTRUCTION at 0x%p",
                 info->ExceptionRecord->ExceptionAddress);
             vro::log::Error(
-                "This CPU may lack required instruction support (AVX2).");
+                "This CPU or OS may lack required AVX-512 instruction support.");
         } else {
             vro::log::Error("Unhandled exception 0x%08lX at 0x%p", code, info->ExceptionRecord->ExceptionAddress);
         }
@@ -59,21 +60,6 @@ void LogStartupBanner() {
     wchar_t cwd[MAX_PATH]{};
     GetCurrentDirectoryW(MAX_PATH, cwd);
     vro::log::InfoW(L"Working directory: %s", cwd);
-}
-
-void LogCpuInfo() {
-    const auto cpu = vro::DetectCpuFeatures();
-    vro::log::Info(
-        "CPU features: SSE4.2=%s AVX=%s AVX2=%s AVX512F=%s",
-        cpu.sse42 ? "yes" : "no",
-        cpu.avx ? "yes" : "no",
-        cpu.avx2 ? "yes" : "no",
-        cpu.avx512f ? "yes" : "no");
-    if (!vro::CpuMeetsMinimumRequirements(cpu)) {
-        LogFatalAndExit(
-            L"CPU does not support AVX2. Rebuild with a compatible CPU or contact support.",
-            2);
-    }
 }
 
 void LogAdapterInfo(const vro::D3D12Device& device) {
@@ -190,8 +176,9 @@ void OpenVRThreadProc(
 
 }  // namespace
 
-int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
-    vro::log::Init();
+namespace vro {
+
+int RunVROverlay(HINSTANCE instance) {
     SetUnhandledExceptionFilter(UnhandledExceptionLogger);
 
     vro::log::Info("VROverlay starting");
@@ -202,7 +189,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 
     const auto cpu_sets = vro::DetectCpuSets();
     vro::log::Info("CPU affinity masks: P=0x%llX E=0x%llX", cpu_sets.p_core_mask, cpu_sets.e_core_mask);
-    LogCpuInfo();
 
     vro::ConfigManager config_mgr;
     config_mgr.SetDefaults();
@@ -335,3 +321,5 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     vro::log::Shutdown();
     return 0;
 }
+
+}  // namespace vro

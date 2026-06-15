@@ -7,6 +7,7 @@ struct CpuFeatures {
     bool avx = false;
     bool avx2 = false;
     bool avx512f = false;
+    bool os_avx512_enabled = false;
 };
 
 [[nodiscard]] CpuFeatures DetectCpuFeatures() noexcept;

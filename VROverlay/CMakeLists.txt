@@ -99,6 +99,7 @@ add_custom_command(
 )
 
 set(SOURCES
+    StartupGate.cpp
     main.cpp
     CaptureEngine/DXGICapture.cpp
     CaptureEngine/WGCCapture.cpp
@@ -129,6 +130,15 @@ add_custom_target(embedded_shader_sources DEPENDS ${EMBEDDED_SHADER_SOURCES})
 add_dependencies(VROverlay embedded_shader_sources)
 set_source_files_properties(${EMBEDDED_SHADER_SOURCES} PROPERTIES GENERATED TRUE)
 
+set(VROVERLAY_GATE_SOURCES
+    StartupGate.cpp
+    include/ConsoleLog.cpp
+    include/CpuFeatures.cpp
+)
+set_source_files_properties(${VROVERLAY_GATE_SOURCES} PROPERTIES
+    COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CXX>:/arch:AVX>"
+)
+
 target_include_directories(VROverlay PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -140,7 +150,7 @@ target_include_directories(VROverlay PRIVATE
 target_compile_options(VROverlay PRIVATE
     "$<$<COMPILE_LANGUAGE:CXX>:/O2>"
     "$<$<COMPILE_LANGUAGE:CXX>:/GL>"
-    "$<$<COMPILE_LANGUAGE:CXX>:/arch:AVX2>"
+    "$<$<COMPILE_LANGUAGE:CXX>:/arch:AVX512>"
     "$<$<COMPILE_LANGUAGE:CXX>:/fp:fast>"
     "$<$<COMPILE_LANGUAGE:CXX>:/GR->"
     "$<$<COMPILE_LANGUAGE:CXX>:/EHsc>"
