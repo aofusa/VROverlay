@@ -1,0 +1,35 @@
+#pragma once
+
+#include "CaptureEngine/DXGICapture.h"
+#include "GPU/D3D12Device.h"
+#include "include/LockFreeRingBuffer.h"
+
+#include <atomic>
+#include <string>
+#include <thread>
+#include <wrl/client.h>
+
+namespace vro {
+
+class WGCCapture {
+public:
+    explicit WGCCapture(D3D12Device& device);
+    ~WGCCapture();
+
+    bool Start(const std::wstring& window_title);
+    void Stop();
+
+    [[nodiscard]] bool IsRunning() const noexcept { return running_.load(); }
+    [[nodiscard]] LockFreeRingBuffer<CapturedFrame, 8>& FrameBuffer() noexcept { return frame_ring_; }
+
+private:
+    void CaptureThreadProc(std::wstring window_title);
+    static HWND FindWindowByTitle(const std::wstring& title);
+
+    D3D12Device& device_;
+    std::atomic<bool> running_{false};
+    std::thread thread_;
+    LockFreeRingBuffer<CapturedFrame, 8> frame_ring_;
+};
+
+}  // namespace vro

@@ -1,0 +1,53 @@
+#pragma once
+
+#include "GPU/D3D12Device.h"
+
+#include <d3d12.h>
+#include <wrl/client.h>
+
+#include <array>
+#include <cstdint>
+#include <vector>
+
+namespace D3D12MA {
+class Allocation;
+}
+
+namespace vro {
+
+inline constexpr size_t FRAME_LATENCY = 4;
+
+struct ProcessedFrame {
+    Microsoft::WRL::ComPtr<ID3D12Resource> texture;
+    D3D12MA::Allocation* allocation = nullptr;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t slot = 0;
+};
+
+class ResourcePool {
+public:
+    explicit ResourcePool(D3D12Device& device);
+
+    bool Initialize(uint32_t width, uint32_t height);
+    void Shutdown();
+
+    [[nodiscard]] uint32_t Width() const noexcept { return width_; }
+    [[nodiscard]] uint32_t Height() const noexcept { return height_; }
+
+    ProcessedFrame AcquireOutputSlot();
+    void ReleaseSlot(uint32_t slot);
+
+    [[nodiscard]] ID3D12Resource* GetOutputTexture(uint32_t slot) const noexcept;
+
+private:
+    D3D12Device& device_;
+    uint32_t width_ = 0;
+    uint32_t height_ = 0;
+    std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, FRAME_LATENCY> output_textures_{};
+    std::array<D3D12MA::Allocation*, FRAME_LATENCY> output_allocs_{};
+    std::array<bool, FRAME_LATENCY> slot_free_{};
+    uint32_t next_slot_ = 0;
+};
+
+}  // namespace vro

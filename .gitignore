@@ -1,0 +1,37 @@
+# Build outputs
+VROverlay/build/
+**/build/
+**/CMakeFiles/
+**/.ninja_log
+**/.ninja_deps
+**/*.obj
+**/*.obj.ddi
+**/*.pdb
+**/*.ilk
+**/*.exp
+**/*.lib
+**/*.exe
+!**/tests/
+
+# CMake / FetchContent
+**/_deps/
+**/cmake_install.cmake
+**/CTestTestfile.cmake
+**/CMakeCache.txt
+**/Makefile
+**/*.ninja
+**/compile_commands.json
+
+# Generated at build time (recreated by CMake)
+**/EmbeddedShaders_gen.cpp
+**/shaders/*.cso
+
+# IDE / tooling
+.vs/
+.vscode/
+*.user
+agent-tools/
+
+# Runtime-generated (if user enables optional persistence later)
+*.ini
+*.log

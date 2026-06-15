@@ -1,0 +1,206 @@
+#include "Config/ConfigManager.h"
+
+#include <algorithm>
+#include <charconv>
+#include <fstream>
+#include <sstream>
+
+namespace vro {
+namespace {
+
+std::wstring Trim(std::wstring_view s) {
+    while (!s.empty() && (s.front() == L' ' || s.front() == L'\t')) {
+        s.remove_prefix(1);
+    }
+    while (!s.empty() && (s.back() == L' ' || s.back() == L'\t')) {
+        s.remove_suffix(1);
+    }
+    return std::wstring(s);
+}
+
+bool ParseBool(std::wstring_view v, bool& out) {
+    const auto t = Trim(v);
+    if (t == L"true" || t == L"1" || t == L"yes") {
+        out = true;
+        return true;
+    }
+    if (t == L"false" || t == L"0" || t == L"no") {
+        out = false;
+        return true;
+    }
+    return false;
+}
+
+bool ParseFloat(std::wstring_view v, float& out) {
+    const auto t = Trim(v);
+    const std::string narrow(t.begin(), t.end());
+    return std::from_chars(narrow.data(), narrow.data() + narrow.size(), out).ec == std::errc{};
+}
+
+bool ParseUInt(std::wstring_view v, uint32_t& out) {
+    const auto t = Trim(v);
+    const std::string narrow(t.begin(), t.end());
+    return std::from_chars(narrow.data(), narrow.data() + narrow.size(), out).ec == std::errc{};
+}
+
+CaptureMode ParseCaptureMode(std::wstring_view v) {
+    const auto t = Trim(v);
+    if (t == L"wgc") {
+        return CaptureMode::WGC;
+    }
+    return CaptureMode::DXGI;
+}
+
+}  // namespace
+
+bool ConfigManager::ParseIni(std::wstring_view content, AppConfig& out) {
+    std::wstring current_section;
+    std::unordered_map<std::wstring, std::wstring> section_kv;
+    std::vector<std::pair<std::wstring, std::unordered_map<std::wstring, std::wstring>>> sections;
+
+    auto flush_section = [&] {
+        if (!current_section.empty()) {
+            sections.emplace_back(current_section, section_kv);
+            section_kv.clear();
+        }
+    };
+
+    std::wstringstream ss;
+    ss << content;
+    std::wstring line;
+    while (std::getline(ss, line)) {
+        if (!line.empty() && line.back() == L'\r') {
+            line.pop_back();
+        }
+        if (line.empty() || line[0] == L';' || line[0] == L'#') {
+            continue;
+        }
+        if (line.front() == L'[' && line.back() == L']') {
+            flush_section();
+            current_section = line.substr(1, line.size() - 2);
+            continue;
+        }
+        const auto eq = line.find(L'=');
+        if (eq == std::wstring::npos) {
+            continue;
+        }
+        section_kv[Trim(line.substr(0, eq))] = Trim(line.substr(eq + 1));
+    }
+    flush_section();
+
+    out = AppConfig{};
+    for (const auto& [name, kv] : sections) {
+        if (name == L"general") {
+            if (auto it = kv.find(L"launch_minimized"); it != kv.end()) {
+                ParseBool(it->second, out.general.launch_minimized);
+            }
+            if (auto it = kv.find(L"start_with_steamvr"); it != kv.end()) {
+                ParseBool(it->second, out.general.start_with_steamvr);
+            }
+        } else if (name == L"wrist_hud") {
+            if (auto it = kv.find(L"enabled"); it != kv.end()) {
+                ParseBool(it->second, out.wrist_hud.enabled);
+            }
+            if (auto it = kv.find(L"width_meters"); it != kv.end()) {
+                ParseFloat(it->second, out.wrist_hud.width_meters);
+            }
+            if (auto it = kv.find(L"show_battery"); it != kv.end()) {
+                ParseBool(it->second, out.wrist_hud.show_battery);
+            }
+            if (auto it = kv.find(L"show_time"); it != kv.end()) {
+                ParseBool(it->second, out.wrist_hud.show_time);
+            }
+            if (auto it = kv.find(L"show_overlay_list"); it != kv.end()) {
+                ParseBool(it->second, out.wrist_hud.show_overlay_list);
+            }
+            if (auto it = kv.find(L"flip_to_show"); it != kv.end()) {
+                ParseBool(it->second, out.wrist_hud.flip_to_show);
+            }
+        } else if (name.starts_with(L"overlay.")) {
+            OverlayConfig oc;
+            if (auto it = kv.find(L"name"); it != kv.end()) {
+                oc.name = it->second;
+            }
+            if (auto it = kv.find(L"capture_mode"); it != kv.end()) {
+                oc.capture_mode = ParseCaptureMode(it->second);
+            }
+            if (auto it = kv.find(L"monitor_index"); it != kv.end()) {
+                ParseUInt(it->second, oc.monitor_index);
+            }
+            if (auto it = kv.find(L"window_title"); it != kv.end()) {
+                oc.window_title = it->second;
+            }
+            if (auto it = kv.find(L"width_meters"); it != kv.end()) {
+                ParseFloat(it->second, oc.width_meters);
+            }
+            if (auto it = kv.find(L"opacity"); it != kv.end()) {
+                ParseFloat(it->second, oc.opacity);
+            }
+            if (auto it = kv.find(L"pos_x"); it != kv.end()) {
+                ParseFloat(it->second, oc.pos_x);
+            }
+            if (auto it = kv.find(L"pos_y"); it != kv.end()) {
+                ParseFloat(it->second, oc.pos_y);
+            }
+            if (auto it = kv.find(L"pos_z"); it != kv.end()) {
+                ParseFloat(it->second, oc.pos_z);
+            }
+            out.overlays.push_back(std::move(oc));
+        }
+    }
+
+    if (out.overlays.empty()) {
+        OverlayConfig def;
+        def.name = L"MainDesktop";
+        def.opacity = 0.85f;
+        out.overlays.push_back(def);
+    }
+    return true;
+}
+
+bool ConfigManager::Load(std::wstring_view path) {
+    std::wifstream file{std::wstring(path)};
+    if (!file) {
+        return false;
+    }
+    std::wstringstream buffer;
+    buffer << file.rdbuf();
+    return ParseIni(buffer.str(), config_);
+}
+
+bool ConfigManager::Save(std::wstring_view path) const {
+    std::wofstream file{std::wstring(path)};
+    if (!file) {
+        return false;
+    }
+    file << L"[general]\n";
+    file << L"launch_minimized = " << (config_.general.launch_minimized ? L"true" : L"false") << L"\n";
+    file << L"start_with_steamvr = " << (config_.general.start_with_steamvr ? L"true" : L"false") << L"\n\n";
+
+    file << L"[wrist_hud]\n";
+    file << L"enabled = " << (config_.wrist_hud.enabled ? L"true" : L"false") << L"\n";
+    file << L"width_meters = " << config_.wrist_hud.width_meters << L"\n";
+    file << L"show_battery = " << (config_.wrist_hud.show_battery ? L"true" : L"false") << L"\n";
+    file << L"show_time = " << (config_.wrist_hud.show_time ? L"true" : L"false") << L"\n";
+    file << L"show_overlay_list = " << (config_.wrist_hud.show_overlay_list ? L"true" : L"false") << L"\n";
+    file << L"flip_to_show = " << (config_.wrist_hud.flip_to_show ? L"true" : L"false") << L"\n\n";
+
+    for (size_t i = 0; i < config_.overlays.size(); ++i) {
+        const auto& o = config_.overlays[i];
+        file << L"[overlay." << i << L"]\n";
+        file << L"name = " << o.name << L"\n";
+        file << L"capture_mode = " << (o.capture_mode == CaptureMode::WGC ? L"wgc" : L"dxgi") << L"\n";
+        file << L"monitor_index = " << o.monitor_index << L"\n";
+        if (!o.window_title.empty()) {
+            file << L"window_title = " << o.window_title << L"\n";
+        }
+        file << L"width_meters = " << o.width_meters << L"\n";
+        file << L"opacity = " << o.opacity << L"\n";
+        file << L"pos_x = " << o.pos_x << L"\n";
+        file << L"pos_y = " << o.pos_y << L"\n";
+        file << L"pos_z = " << o.pos_z << L"\n\n";
+    }
+    return true;
+}
+
+}  // namespace vro

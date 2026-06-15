@@ -1,0 +1,212 @@
+#include "OpenVRBridge/VROverlayManager.h"
+#include "include/ThreadAffinity.h"
+
+#include <algorithm>
+
+namespace vro {
+namespace {
+
+std::string WideToUtf8(const std::wstring& text) {
+    if (text.empty()) {
+        return {};
+    }
+    const int size = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    std::string out(static_cast<size_t>(size - 1), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.c_str(), -1, out.data(), size, nullptr, nullptr);
+    return out;
+}
+
+}  // namespace
+
+VROverlayManager::VROverlayManager(D3D12Device& device) : device_(device) {}
+
+VROverlayManager::~VROverlayManager() {
+    Shutdown();
+}
+
+bool VROverlayManager::Initialize() {
+    if (!vr::VR_IsHmdPresent()) {
+        available_ = false;
+        return false;
+    }
+    if (!vr::VR_IsRuntimeInstalled()) {
+        available_ = false;
+        return false;
+    }
+    vr::EVRInitError err = vr::VRInitError_None;
+    vr::VR_Init(&err, vr::VRApplication_Overlay);
+    if (err != vr::VRInitError_None) {
+        available_ = false;
+        return false;
+    }
+    available_ = true;
+    return true;
+}
+
+void VROverlayManager::Shutdown() {
+    StopEventThread();
+    if (available_) {
+        vr::VR_Shutdown();
+        available_ = false;
+    }
+}
+
+bool VROverlayManager::CreateOverlays(const std::vector<OverlayConfig>& configs) {
+    if (!available_) {
+        return false;
+    }
+    auto* overlay = vr::VROverlay();
+    overlays_.clear();
+    overlays_.reserve(configs.size());
+
+    for (const auto& cfg : configs) {
+        DesktopOverlay ov{.config = cfg};
+        const std::string key = "vro.desktop." + std::to_string(overlays_.size());
+        const auto display_name = WideToUtf8(cfg.name);
+        if (overlay->CreateOverlay(key.c_str(), display_name.c_str(), &ov.handle) != vr::VROverlayError_None) {
+            continue;
+        }
+        overlay->SetOverlayWidthInMeters(ov.handle, cfg.width_meters);
+        overlay->SetOverlayAlpha(ov.handle, cfg.opacity);
+        const auto transform = MakeTransform(cfg);
+        overlay->SetOverlayTransformAbsolute(ov.handle, vr::TrackingUniverseStanding, &transform);
+        overlays_.push_back(ov);
+    }
+    return !overlays_.empty();
+}
+
+vr::HmdMatrix34_t VROverlayManager::MakeTransform(const OverlayConfig& cfg) const {
+    vr::HmdMatrix34_t m{};
+    m.m[0][0] = 1.0f;
+    m.m[1][1] = 1.0f;
+    m.m[2][2] = 1.0f;
+    m.m[0][3] = cfg.pos_x;
+    m.m[1][3] = cfg.pos_y;
+    m.m[2][3] = cfg.pos_z;
+    return m;
+}
+
+uint32_t VROverlayManager::FindLeftController() const {
+    for (uint32_t i = 0; i < vr::k_unMaxTrackedDeviceCount; ++i) {
+        if (vr::VRSystem()->GetTrackedDeviceClass(i) == vr::TrackedDeviceClass_Controller) {
+            vr::ETrackedControllerRole role = vr::VRSystem()->GetControllerRoleForTrackedDeviceIndex(i);
+            if (role == vr::TrackedControllerRole_LeftHand) {
+                return i;
+            }
+        }
+    }
+    return vr::k_unTrackedDeviceIndexInvalid;
+}
+
+bool VROverlayManager::CreateWristHud(const WristHudConfig& config) {
+    if (!available_ || !config.enabled) {
+        return false;
+    }
+    auto* overlay = vr::VROverlay();
+    if (overlay->CreateOverlay("vro.wrist.hud", "VROverlay Wrist HUD", &wrist_handle_) !=
+        vr::VROverlayError_None) {
+        return false;
+    }
+    overlay->SetOverlayWidthInMeters(wrist_handle_, config.width_meters);
+
+    vr::HmdMatrix34_t wrist{};
+    wrist.m[0][0] = 1.0f;
+    wrist.m[1][1] = 1.0f;
+    wrist.m[2][2] = 1.0f;
+    wrist.m[0][3] = -0.05f;
+    wrist.m[1][3] = 0.0f;
+    wrist.m[2][3] = 0.05f;
+
+    const uint32_t left = FindLeftController();
+    if (left != vr::k_unTrackedDeviceIndexInvalid) {
+        overlay->SetOverlayTransformTrackedDeviceRelative(wrist_handle_, left, &wrist);
+    }
+    return true;
+}
+
+void VROverlayManager::SetOverlayTexture(size_t index, ID3D12Resource* texture, float opacity) {
+    if (!available_ || index >= overlays_.size() || !texture) {
+        return;
+    }
+    vr::D3D12TextureData_t tex_data{
+        .m_pResource = texture,
+        .m_pCommandQueue = device_.ComputeQueue(),
+        .m_nNodeMask = 0};
+    vr::Texture_t vr_tex{
+        .handle = &tex_data,
+        .eType = vr::TextureType_DirectX12,
+        .eColorSpace = vr::ColorSpace_Auto};
+    auto* overlay = vr::VROverlay();
+    overlay->SetOverlayTexture(overlays_[index].handle, &vr_tex);
+    overlay->SetOverlayAlpha(overlays_[index].handle, opacity);
+}
+
+void VROverlayManager::SetOverlayOpacity(size_t index, float alpha) {
+    if (!available_ || index >= overlays_.size()) {
+        return;
+    }
+    alpha = std::clamp(alpha, 0.0f, 1.0f);
+    overlays_[index].config.opacity = alpha;
+    overlays_[index].dirty_alpha = true;
+    vr::VROverlay()->SetOverlayAlpha(overlays_[index].handle, alpha);
+}
+
+void VROverlayManager::SetWristHudVisible(bool visible) {
+    if (!available_ || wrist_handle_ == vr::k_ulOverlayHandleInvalid) {
+        return;
+    }
+    if (visible) {
+        vr::VROverlay()->ShowOverlay(wrist_handle_);
+    } else {
+        vr::VROverlay()->HideOverlay(wrist_handle_);
+    }
+}
+
+void VROverlayManager::UpdateWristHudTexture(ID3D12Resource* texture) {
+    if (!available_ || wrist_handle_ == vr::k_ulOverlayHandleInvalid || !texture) {
+        return;
+    }
+    vr::D3D12TextureData_t tex_data{
+        .m_pResource = texture,
+        .m_pCommandQueue = device_.ComputeQueue(),
+        .m_nNodeMask = 0};
+    vr::Texture_t vr_tex{
+        .handle = &tex_data,
+        .eType = vr::TextureType_DirectX12,
+        .eColorSpace = vr::ColorSpace_Auto};
+    vr::VROverlay()->SetOverlayTexture(wrist_handle_, &vr_tex);
+}
+
+void VROverlayManager::StartEventThread() {
+    if (!available_ || running_.exchange(true)) {
+        return;
+    }
+    event_thread_ = std::thread(&VROverlayManager::EventThreadProc, this);
+}
+
+void VROverlayManager::StopEventThread() {
+    if (!running_.exchange(false)) {
+        return;
+    }
+    if (event_thread_.joinable()) {
+        event_thread_.join();
+    }
+}
+
+void VROverlayManager::EventThreadProc() {
+    PinThreadToPCores();
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+
+    while (running_.load(std::memory_order_relaxed)) {
+        vr::VREvent_t event{};
+        while (vr::VRSystem()->PollNextEvent(&event, sizeof(event))) {
+            if (event.eventType == vr::VREvent_Quit) {
+                running_ = false;
+                break;
+            }
+        }
+        Sleep(1);
+    }
+}
+
+}  // namespace vro

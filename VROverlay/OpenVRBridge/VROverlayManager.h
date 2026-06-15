@@ -1,0 +1,56 @@
+#pragma once
+
+#include "Config/ConfigManager.h"
+#include "GPU/D3D12Device.h"
+
+#include <atomic>
+#include <openvr.h>
+#include <string>
+#include <thread>
+#include <vector>
+#include <wrl/client.h>
+
+namespace vro {
+
+struct DesktopOverlay {
+    vr::VROverlayHandle_t handle = vr::k_ulOverlayHandleInvalid;
+    OverlayConfig config;
+    bool dirty_alpha = false;
+};
+
+class VROverlayManager {
+public:
+    explicit VROverlayManager(D3D12Device& device);
+    ~VROverlayManager();
+
+    bool Initialize();
+    void Shutdown();
+
+    bool CreateOverlays(const std::vector<OverlayConfig>& configs);
+    bool CreateWristHud(const WristHudConfig& config);
+
+    void SetOverlayTexture(size_t index, ID3D12Resource* texture, float opacity);
+    void SetOverlayOpacity(size_t index, float alpha);
+    void UpdateWristHudTexture(ID3D12Resource* texture);
+    void SetWristHudVisible(bool visible);
+
+    void StartEventThread();
+    void StopEventThread();
+
+    [[nodiscard]] bool IsAvailable() const noexcept { return available_.load(); }
+    [[nodiscard]] vr::IVROverlay* Overlay() const noexcept { return vr::VROverlay(); }
+
+private:
+    void EventThreadProc();
+    vr::HmdMatrix34_t MakeTransform(const OverlayConfig& cfg) const;
+    uint32_t FindLeftController() const;
+
+    D3D12Device& device_;
+    std::vector<DesktopOverlay> overlays_;
+    vr::VROverlayHandle_t wrist_handle_ = vr::k_ulOverlayHandleInvalid;
+    std::atomic<bool> available_{false};
+    std::atomic<bool> running_{false};
+    std::thread event_thread_;
+};
+
+}  // namespace vro
