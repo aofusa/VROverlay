@@ -229,10 +229,8 @@ bool VROverlayManager::CreateWristHud(const WristHudConfig& config) {
     }
     overlay->SetOverlayWidthInMeters(wrist_handle_, config.width_meters);
     overlay->SetOverlayAlpha(wrist_handle_, 1.0f);
-    wrist_visible_ = !config.flip_to_show;
-    if (wrist_visible_) {
-        overlay->ShowOverlay(wrist_handle_);
-    }
+    wrist_visible_ = true;
+    overlay->ShowOverlay(wrist_handle_);
     log::Info("Wrist HUD overlay created");
     return true;
 }
@@ -386,9 +384,7 @@ void VROverlayManager::UpdateWristHudTexture(ID3D12Resource* texture) {
         log::Info("OpenVR: first wrist HUD texture submitted");
         wrist_texture_logged_ = true;
     }
-    if (wrist_visible_) {
-        vr::VROverlay()->ShowOverlay(wrist_handle_);
-    }
+    vr::VROverlay()->ShowOverlay(wrist_handle_);
 }
 
 void VROverlayManager::StartEventThread() {
