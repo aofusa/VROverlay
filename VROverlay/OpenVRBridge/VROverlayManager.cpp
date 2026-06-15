@@ -193,10 +193,11 @@ bool VROverlayManager::CreateOverlays(const std::vector<OverlayConfig>& configs)
                 right_controller_ = right;
                 const auto transform = HandAttachTransform(cfg.hand_attach);
                 overlay->SetOverlayTransformTrackedDeviceRelative(ov.handle, right, &transform);
-                log::InfoW(
-                    L"OpenVR: overlay '%s' attached to right hand (%s)",
-                    cfg.name.c_str(),
-                    cfg.hand_attach == HandAttachMode::RightDorsal ? L"dorsal" : L"palm");
+                log::Info(
+                    "OpenVR: overlay '%s' attached to right controller index %u (%s)",
+                    WideToUtf8(cfg.name).c_str(),
+                    right,
+                    cfg.hand_attach == HandAttachMode::RightDorsal ? "dorsal" : "palm");
             } else {
                 log::WarnW(
                     L"OpenVR: overlay '%s' waiting for right controller",
@@ -313,7 +314,7 @@ void VROverlayManager::SetOverlayTexture(size_t index, ID3D12Resource* texture, 
     }
     vr::D3D12TextureData_t tex_data{
         .m_pResource = texture,
-        .m_pCommandQueue = device_.ComputeQueue(),
+        .m_pCommandQueue = device_.DirectQueue(),
         .m_nNodeMask = 0};
     vr::Texture_t vr_tex{
         .handle = &tex_data,

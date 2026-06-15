@@ -49,6 +49,18 @@ void DXGICapture::FinishFrame() {
     bridge_.EndD3D12Access();
 }
 
+void DXGICapture::DiscardPendingFrame() {
+    bridge_.DiscardPendingFrame();
+}
+
+bool DXGICapture::CopyToLocalScratch(D3D12Device& device) {
+    return bridge_.CopySharedToLocal(device);
+}
+
+ID3D12Resource* DXGICapture::LocalScratch() const noexcept {
+    return bridge_.LocalScratch();
+}
+
 void DXGICapture::CaptureThreadProc(uint32_t monitor_index) {
     PinThreadToPCores();
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);

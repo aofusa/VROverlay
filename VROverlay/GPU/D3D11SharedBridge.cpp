@@ -4,6 +4,23 @@
 #include <dxgi1_2.h>
 
 namespace vro {
+namespace {
+
+void Transition(
+    ID3D12GraphicsCommandList* cmd,
+    ID3D12Resource* res,
+    D3D12_RESOURCE_STATES before,
+    D3D12_RESOURCE_STATES after) {
+    D3D12_RESOURCE_BARRIER barrier{};
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition.pResource = res;
+    barrier.Transition.StateBefore = before;
+    barrier.Transition.StateAfter = after;
+    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    cmd->ResourceBarrier(1, &barrier);
+}
+
+}  // namespace
 
 bool D3D11SharedBridge::EnsureSize(
     D3D12Device& device,
@@ -25,13 +42,22 @@ bool D3D11SharedBridge::EnsureSize(
 
 void D3D11SharedBridge::Shutdown() {
     EndD3D12Access();
+    if (direct_event_) {
+        CloseHandle(direct_event_);
+        direct_event_ = nullptr;
+    }
+    direct_fence_.Reset();
+    direct_list_.Reset();
+    direct_alloc_.Reset();
     mutex_.Reset();
+    scratch_.Reset();
     d3d12_.Reset();
     d3d11_.Reset();
     d3d11_ctx_.Reset();
     width_ = 0;
     height_ = 0;
     device_ = nullptr;
+    direct_fence_value_ = 0;
 }
 
 bool D3D11SharedBridge::CreateSharedResources(
@@ -92,11 +118,51 @@ bool D3D11SharedBridge::CreateSharedResources(
         return false;
     }
 
+    D3D12_HEAP_PROPERTIES heap{};
+    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+    D3D12_RESOURCE_DESC scratch_desc{};
+    scratch_desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    scratch_desc.Width = width;
+    scratch_desc.Height = height;
+    scratch_desc.DepthOrArraySize = 1;
+    scratch_desc.MipLevels = 1;
+    scratch_desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    scratch_desc.SampleDesc.Count = 1;
+    scratch_desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+    if (FAILED(device.Device()->CreateCommittedResource(
+            &heap, D3D12_HEAP_FLAG_NONE, &scratch_desc, D3D12_RESOURCE_STATE_COMMON,
+            nullptr, IID_PPV_ARGS(&scratch_)))) {
+        log::Error("D3D11SharedBridge: failed to create local scratch texture (%ux%u)", width, height);
+        return false;
+    }
+
     d3d11_ctx_ = d3d11_ctx;
     width_ = width;
     height_ = height;
     log::Info("D3D11SharedBridge: shared texture ready (%ux%u)", width, height);
     return true;
+}
+
+bool D3D11SharedBridge::EnsureDirectCopyContext(D3D12Device& device) {
+    if (direct_list_) {
+        return true;
+    }
+    auto* d3d = device.Device();
+    if (FAILED(d3d->CreateCommandAllocator(
+            D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&direct_alloc_)))) {
+        return false;
+    }
+    if (FAILED(d3d->CreateCommandList(
+            0, D3D12_COMMAND_LIST_TYPE_DIRECT, direct_alloc_.Get(), nullptr,
+            IID_PPV_ARGS(&direct_list_)))) {
+        return false;
+    }
+    direct_list_->Close();
+    if (FAILED(d3d->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&direct_fence_)))) {
+        return false;
+    }
+    direct_event_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    return direct_event_ != nullptr;
 }
 
 bool D3D11SharedBridge::CopyFrom(ID3D11Texture2D* src) {
@@ -154,6 +220,53 @@ void D3D11SharedBridge::EndD3D12Access() {
     }
     mutex_->ReleaseSync(0);
     d3d12_acquired_ = false;
+}
+
+void D3D11SharedBridge::DiscardPendingFrame() {
+    if (!mutex_ || d3d12_acquired_) {
+        return;
+    }
+    const HRESULT acquire = mutex_->AcquireSync(1, INFINITE);
+    if (FAILED(acquire)) {
+        return;
+    }
+    mutex_->ReleaseSync(0);
+}
+
+bool D3D11SharedBridge::CopySharedToLocal(D3D12Device& device) {
+    if (!d3d12_acquired_ || !d3d12_ || !scratch_ || width_ == 0 || height_ == 0) {
+        return false;
+    }
+    if (!EnsureDirectCopyContext(device)) {
+        log::Error("D3D11SharedBridge: direct copy context initialization failed");
+        return false;
+    }
+
+    direct_alloc_->Reset();
+    direct_list_->Reset(direct_alloc_.Get(), nullptr);
+    Transition(direct_list_.Get(), scratch_.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
+
+    D3D12_TEXTURE_COPY_LOCATION src_loc{.pResource = d3d12_.Get(), .Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, .SubresourceIndex = 0};
+    D3D12_TEXTURE_COPY_LOCATION dst_loc{.pResource = scratch_.Get(), .Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, .SubresourceIndex = 0};
+    D3D12_BOX box{};
+    box.right = width_;
+    box.bottom = height_;
+    box.back = 1;
+    direct_list_->CopyTextureRegion(&dst_loc, 0, 0, 0, &src_loc, &box);
+
+    Transition(direct_list_.Get(), scratch_.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON);
+    direct_list_->Close();
+
+    ID3D12CommandList* lists[] = {direct_list_.Get()};
+    device.DirectQueue()->ExecuteCommandLists(1, lists);
+
+    ++direct_fence_value_;
+    device.DirectQueue()->Signal(direct_fence_.Get(), direct_fence_value_);
+    if (direct_fence_->GetCompletedValue() < direct_fence_value_) {
+        direct_fence_->SetEventOnCompletion(direct_fence_value_, direct_event_);
+        WaitForSingleObject(direct_event_, INFINITE);
+    }
+    return true;
 }
 
 }  // namespace vro

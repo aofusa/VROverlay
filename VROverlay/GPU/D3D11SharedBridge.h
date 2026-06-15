@@ -21,8 +21,11 @@ public:
     bool CopyFrom(ID3D11Texture2D* src);
     bool BeginD3D12Access();
     void EndD3D12Access();
+    void DiscardPendingFrame();
+    bool CopySharedToLocal(D3D12Device& device);
 
     [[nodiscard]] ID3D12Resource* D3D12Texture() const noexcept { return d3d12_.Get(); }
+    [[nodiscard]] ID3D12Resource* LocalScratch() const noexcept { return scratch_.Get(); }
     [[nodiscard]] bool HasPendingD3D12Access() const noexcept { return d3d12_acquired_; }
 
 private:
@@ -32,12 +35,19 @@ private:
         ID3D11DeviceContext* d3d11_ctx,
         uint32_t width,
         uint32_t height);
+    bool EnsureDirectCopyContext(D3D12Device& device);
 
     D3D12Device* device_ = nullptr;
     Microsoft::WRL::ComPtr<ID3D11DeviceContext> d3d11_ctx_;
     Microsoft::WRL::ComPtr<ID3D11Texture2D> d3d11_;
     Microsoft::WRL::ComPtr<ID3D12Resource> d3d12_;
+    Microsoft::WRL::ComPtr<ID3D12Resource> scratch_;
     Microsoft::WRL::ComPtr<IDXGIKeyedMutex> mutex_;
+    Microsoft::WRL::ComPtr<ID3D12CommandAllocator> direct_alloc_;
+    Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> direct_list_;
+    Microsoft::WRL::ComPtr<ID3D12Fence> direct_fence_;
+    HANDLE direct_event_ = nullptr;
+    uint64_t direct_fence_value_ = 0;
     uint32_t width_ = 0;
     uint32_t height_ = 0;
     bool d3d12_acquired_ = false;

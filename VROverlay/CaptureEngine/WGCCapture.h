@@ -21,6 +21,9 @@ public:
     void Stop();
     bool BeginFrame();
     void FinishFrame();
+    void DiscardPendingFrame();
+    bool CopyToLocalScratch(D3D12Device& device);
+    [[nodiscard]] ID3D12Resource* LocalScratch() const noexcept;
 
     [[nodiscard]] bool IsRunning() const noexcept { return running_.load(); }
     [[nodiscard]] LockFreeRingBuffer<CapturedFrame, 8>& FrameBuffer() noexcept { return frame_ring_; }

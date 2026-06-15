@@ -1,4 +1,5 @@
 #include "CaptureEngine/CaptureRouter.h"
+#include "include/ConsoleLog.h"
 #include "include/ThreadAffinity.h"
 
 #include <algorithm>
@@ -93,6 +94,14 @@ void CaptureRouter::RenderThreadProc() {
                 continue;
             }
 
+            auto finish_capture = [&] {
+                if (o.dxgi) {
+                    o.dxgi->FinishFrame();
+                } else if (o.wgc) {
+                    o.wgc->FinishFrame();
+                }
+            };
+
             bool bridge_ready = true;
             if (o.dxgi) {
                 bridge_ready = o.dxgi->BeginFrame();
@@ -100,46 +109,76 @@ void CaptureRouter::RenderThreadProc() {
                 bridge_ready = o.wgc->BeginFrame();
             }
             if (!bridge_ready) {
+                if (o.dxgi) {
+                    o.dxgi->DiscardPendingFrame();
+                } else if (o.wgc) {
+                    o.wgc->DiscardPendingFrame();
+                }
+                continue;
+            }
+
+            bool copied_local = false;
+            ID3D12Resource* process_src = captured.texture.Get();
+            uint32_t process_w = captured.width;
+            uint32_t process_h = captured.height;
+            if (o.dxgi) {
+                copied_local = o.dxgi->CopyToLocalScratch(device_);
+                process_src = o.dxgi->LocalScratch();
+            } else if (o.wgc) {
+                copied_local = o.wgc->CopyToLocalScratch(device_);
+                process_src = o.wgc->LocalScratch();
+            }
+            finish_capture();
+
+            if (!copied_local || !process_src) {
+                static bool logged = false;
+                if (!logged) {
+                    log::Warn("Capture router: shared-to-local copy failed");
+                    logged = true;
+                }
                 continue;
             }
 
             auto slot = pool_.AcquireOutputSlot();
-            if (!slot.texture) {
-                if (o.dxgi) {
-                    o.dxgi->FinishFrame();
-                } else if (o.wgc) {
-                    o.wgc->FinishFrame();
-                }
+            if (!slot.texture || !slot.present) {
                 continue;
             }
 
             const bool processed = transparency_.Process(
-                captured.texture.Get(), slot.texture.Get(), o.opacity,
-                captured.width, captured.height);
-
-            if (o.dxgi) {
-                o.dxgi->FinishFrame();
-            } else if (o.wgc) {
-                o.wgc->FinishFrame();
-            }
-
-            if (processed) {
-                RenderedOverlayFrame rf{
-                    .overlay_index = i,
-                    .processed = slot,
-                    .opacity = o.opacity};
-                if (!rendered_ring_.push(std::move(rf))) {
-                    RenderedOverlayFrame discard{};
-                    rendered_ring_.pop(discard);
-                    if (discard.processed.slot < FRAME_LATENCY) {
-                        pool_.ReleaseSlot(discard.processed.slot);
-                    }
-                    rendered_ring_.push(std::move(rf));
+                process_src, slot.texture.Get(), o.opacity, process_w, process_h);
+            if (!processed) {
+                static bool logged = false;
+                if (!logged) {
+                    log::Warn("Capture router: transparency process failed");
+                    logged = true;
                 }
-                any = true;
-            } else {
                 pool_.ReleaseSlot(slot.slot);
+                continue;
             }
+
+            if (!pool_.FinalizeSlotForPresent(slot.slot)) {
+                static bool logged = false;
+                if (!logged) {
+                    log::Warn("Capture router: present texture copy failed");
+                    logged = true;
+                }
+                pool_.ReleaseSlot(slot.slot);
+                continue;
+            }
+
+            RenderedOverlayFrame rf{
+                .overlay_index = i,
+                .processed = slot,
+                .opacity = o.opacity};
+            if (!rendered_ring_.push(std::move(rf))) {
+                RenderedOverlayFrame discard{};
+                rendered_ring_.pop(discard);
+                if (discard.processed.slot < FRAME_LATENCY) {
+                    pool_.ReleaseSlot(discard.processed.slot);
+                }
+                rendered_ring_.push(std::move(rf));
+            }
+            any = true;
         }
         if (!any) {
             Sleep(1);

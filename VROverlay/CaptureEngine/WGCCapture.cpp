@@ -78,6 +78,18 @@ void WGCCapture::FinishFrame() {
     bridge_.EndD3D12Access();
 }
 
+void WGCCapture::DiscardPendingFrame() {
+    bridge_.DiscardPendingFrame();
+}
+
+bool WGCCapture::CopyToLocalScratch(D3D12Device& device) {
+    return bridge_.CopySharedToLocal(device);
+}
+
+ID3D12Resource* WGCCapture::LocalScratch() const noexcept {
+    return bridge_.LocalScratch();
+}
+
 void WGCCapture::CaptureThreadProc(std::wstring window_title) {
     PinThreadToPCores();
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);

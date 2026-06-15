@@ -160,10 +160,10 @@ void OpenVRThreadProc(
             vr.UpdateTrackingTransforms();
             vro::RenderedOverlayFrame frame{};
             while (router.PopRenderedFrame(frame)) {
-                vr.SetOverlayTexture(
-                    frame.overlay_index,
-                    frame.processed.texture.Get(),
-                    frame.opacity);
+                ID3D12Resource* present = frame.processed.present
+                    ? frame.processed.present.Get()
+                    : frame.processed.texture.Get();
+                vr.SetOverlayTexture(frame.overlay_index, present, frame.opacity);
                 pool.ReleaseSlot(frame.processed.slot);
             }
         } else {
