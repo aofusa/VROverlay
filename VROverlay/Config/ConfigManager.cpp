@@ -167,7 +167,7 @@ AppConfig ConfigManager::CreateDefault() noexcept {
     cfg.wrist_hud.show_battery = true;
     cfg.wrist_hud.show_time = true;
     cfg.wrist_hud.show_overlay_list = true;
-    cfg.wrist_hud.flip_to_show = true;
+    cfg.wrist_hud.flip_to_show = false;
 
     OverlayConfig desktop;
     desktop.name = L"MainDesktop";

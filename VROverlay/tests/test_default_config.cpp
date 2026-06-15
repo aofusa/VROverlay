@@ -31,7 +31,7 @@ int test_default_config() {
     failed += expect(cfg.overlays[1].capture_mode == vro::CaptureMode::WGC, "default wgc mode");
     failed += expect(cfg.wrist_hud.enabled, "default wrist hud enabled");
     failed += expect(!cfg.general.debug_always_show_hand_overlays, "default debug always show off");
-    failed += expect(cfg.wrist_hud.flip_to_show, "default flip to show on");
+    failed += expect(!cfg.wrist_hud.flip_to_show, "default wrist hud always visible");
 
     vro::ConfigManager mgr;
     mgr.SetDefaults();
