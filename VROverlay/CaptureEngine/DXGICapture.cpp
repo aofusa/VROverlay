@@ -5,12 +5,45 @@
 #include <d3d11.h>
 #include <dxgi1_2.h>
 
+#include <cstring>
+
 namespace vro {
 namespace {
 
 bool AdaptersMatch(const DXGI_ADAPTER_DESC1& desc, const LUID& target) {
     return desc.AdapterLuid.LowPart == target.LowPart &&
            desc.AdapterLuid.HighPart == target.HighPart;
+}
+
+bool CreateCaptureTextures(
+    ID3D11Device* device,
+    uint32_t width,
+    uint32_t height,
+    Microsoft::WRL::ComPtr<ID3D11Texture2D>& work,
+    std::array<Microsoft::WRL::ComPtr<ID3D11Texture2D>, kDxgiStagingBufferCount>& staging) {
+    D3D11_TEXTURE2D_DESC work_desc{};
+    work_desc.Width = width;
+    work_desc.Height = height;
+    work_desc.MipLevels = 1;
+    work_desc.ArraySize = 1;
+    work_desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    work_desc.SampleDesc.Count = 1;
+    work_desc.Usage = D3D11_USAGE_DEFAULT;
+    work_desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    if (FAILED(device->CreateTexture2D(&work_desc, nullptr, &work))) {
+        return false;
+    }
+
+    D3D11_TEXTURE2D_DESC staging_desc = work_desc;
+    staging_desc.Usage = D3D11_USAGE_STAGING;
+    staging_desc.BindFlags = 0;
+    staging_desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    for (auto& tex : staging) {
+        if (FAILED(device->CreateTexture2D(&staging_desc, nullptr, &tex))) {
+            return false;
+        }
+    }
+    return true;
 }
 
 }  // namespace
@@ -36,29 +69,55 @@ void DXGICapture::Stop() {
     if (thread_.joinable()) {
         thread_.join();
     }
-    FinishFrame();
-    bridge_.Shutdown();
+    for (auto& tex : staging_tex_) {
+        tex.Reset();
+    }
+    work_tex_.Reset();
+    d3d11_ctx_.Reset();
+    d3d11_device_.Reset();
     frame_ring_.clear();
 }
 
-bool DXGICapture::BeginFrame() {
-    return bridge_.BeginD3D12Access();
-}
+bool DXGICapture::UploadStagingToPresent(
+    ResourcePool& pool,
+    uint32_t slot,
+    uint32_t src_width,
+    uint32_t src_height,
+    uint8_t staging_buffer,
+    float opacity,
+    const std::atomic<bool>* cancel) {
+    if (!d3d11_ctx_ || src_width == 0 || src_height == 0 ||
+        staging_buffer >= kDxgiStagingBufferCount) {
+        return false;
+    }
 
-void DXGICapture::FinishFrame() {
-    bridge_.EndD3D12Access();
-}
+    auto* staging = staging_tex_[staging_buffer].Get();
+    if (!staging) {
+        return false;
+    }
 
-void DXGICapture::DiscardPendingFrame() {
-    bridge_.DiscardPendingFrame();
-}
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    const HRESULT map_hr =
+        d3d11_ctx_->Map(staging, 0, D3D11_MAP_READ, 0, &mapped);
+    if (FAILED(map_hr)) {
+        static bool logged = false;
+        if (!logged) {
+            log::Warn("DXGI capture: staging map failed (0x%08lX)", map_hr);
+            logged = true;
+        }
+        return false;
+    }
 
-bool DXGICapture::CopyToLocalScratch(D3D12Device& device) {
-    return bridge_.CopySharedToLocal(device);
-}
-
-ID3D12Resource* DXGICapture::LocalScratch() const noexcept {
-    return bridge_.LocalScratch();
+    const bool uploaded = pool.UploadCpuBGRAToPresent(
+        static_cast<const uint8_t*>(mapped.pData),
+        src_width,
+        src_height,
+        mapped.RowPitch,
+        slot,
+        opacity,
+        cancel);
+    d3d11_ctx_->Unmap(staging, 0);
+    return uploaded;
 }
 
 void DXGICapture::CaptureThreadProc(uint32_t monitor_index) {
@@ -124,11 +183,12 @@ void DXGICapture::CaptureThreadProc(uint32_t monitor_index) {
     const uint32_t height = dup_desc.ModeDesc.Height;
     log::Info("DXGI capture: started %ux%u on monitor %u", width, height, monitor_index);
 
-    if (!bridge_.EnsureSize(device_, d3d11_device_.Get(), d3d11_ctx_.Get(), width, height)) {
-        log::Error("DXGI capture: shared bridge initialization failed");
+    if (!CreateCaptureTextures(d3d11_device_.Get(), width, height, work_tex_, staging_tex_)) {
+        log::Error("DXGI capture: staging texture initialization failed");
         running_ = false;
         return;
     }
+    log::Info("DXGI capture: using D3D11 staging readback path");
 
     uint64_t frames_copied = 0;
     uint64_t frames_failed = 0;
@@ -163,26 +223,25 @@ void DXGICapture::CaptureThreadProc(uint32_t monitor_index) {
             continue;
         }
 
-        if (bridge_.CopyFrom(src_tex.Get())) {
-            CapturedFrame frame{
-                .texture = bridge_.D3D12Texture(),
-                .present_time = static_cast<uint64_t>(fi.LastPresentTime.QuadPart),
-                .width = width,
-                .height = height};
-            if (!frame_ring_.push(std::move(frame))) {
-                CapturedFrame discard{};
-                frame_ring_.pop(discard);
-                frame_ring_.push(std::move(frame));
-            }
-            ++frames_copied;
-            if (frames_copied == 1) {
-                log::Info("DXGI capture: first frame bridged to D3D12");
-            }
-        } else {
-            ++frames_failed;
-            if (frames_failed == 1) {
-                log::Warn("DXGI capture: D3D11->D3D12 bridge copy failed");
-            }
+        const uint8_t write_idx = staging_write_idx_;
+        d3d11_ctx_->CopyResource(work_tex_.Get(), src_tex.Get());
+        d3d11_ctx_->CopyResource(staging_tex_[write_idx].Get(), work_tex_.Get());
+        d3d11_ctx_->Flush();
+        staging_write_idx_ = static_cast<uint8_t>((staging_write_idx_ + 1) % kDxgiStagingBufferCount);
+
+        CapturedFrame frame{
+            .present_time = static_cast<uint64_t>(fi.LastPresentTime.QuadPart),
+            .width = width,
+            .height = height,
+            .staging_buffer = write_idx};
+        if (!frame_ring_.push(std::move(frame))) {
+            CapturedFrame discard{};
+            static_cast<void>(frame_ring_.pop(discard));
+            static_cast<void>(frame_ring_.push(std::move(frame)));
+        }
+        ++frames_copied;
+        if (frames_copied == 1) {
+            log::Info("DXGI capture: first frame staged for readback");
         }
 
         dup->ReleaseFrame();

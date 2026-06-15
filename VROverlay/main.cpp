@@ -158,13 +158,24 @@ void OpenVRThreadProc(
     while (g_running.load()) {
         if (vr.IsAvailable()) {
             vr.UpdateTrackingTransforms();
+            vro::RenderedOverlayFrame latest{};
+            bool got_frame = false;
             vro::RenderedOverlayFrame frame{};
             while (router.PopRenderedFrame(frame)) {
-                ID3D12Resource* present = frame.processed.present
-                    ? frame.processed.present.Get()
-                    : frame.processed.texture.Get();
-                vr.SetOverlayTexture(frame.overlay_index, present, frame.opacity);
-                pool.ReleaseSlot(frame.processed.slot);
+                if (got_frame) {
+                    pool.ReleaseSlot(latest.processed.slot);
+                }
+                latest = std::move(frame);
+                got_frame = true;
+            }
+            if (got_frame) {
+                if (pool.WaitForSlotPresentReady(latest.processed.slot, &g_running)) {
+                    ID3D12Resource* present = latest.processed.present
+                        ? latest.processed.present.Get()
+                        : latest.processed.texture.Get();
+                    vr.SetOverlayTexture(latest.overlay_index, present, latest.opacity);
+                }
+                pool.ReleaseSlot(latest.processed.slot);
             }
         } else {
             vro::RenderedOverlayFrame frame{};
@@ -172,7 +183,10 @@ void OpenVRThreadProc(
                 pool.ReleaseSlot(frame.processed.slot);
             }
         }
-        Sleep(1);
+        if (!g_running.load()) {
+            break;
+        }
+        Sleep(0);
     }
 }
 

@@ -2,6 +2,7 @@
 
 #include "GPU/D3D12Device.h"
 
+#include <atomic>
 #include <d3d12.h>
 #include <wrl/client.h>
 
@@ -43,13 +44,31 @@ public:
         uint32_t src_height,
         uint32_t slot);
     bool FinalizeSlotForPresent(uint32_t slot);
+    bool UploadCpuBGRAToPresent(
+        const uint8_t* src,
+        uint32_t src_width,
+        uint32_t src_height,
+        uint32_t src_pitch,
+        uint32_t slot,
+        float opacity,
+        const std::atomic<bool>* cancel = nullptr);
     void ReleaseSlot(uint32_t slot);
+    bool WaitForSlotPresentReady(uint32_t slot, const std::atomic<bool>* cancel = nullptr);
 
     [[nodiscard]] ID3D12Resource* GetOutputTexture(uint32_t slot) const noexcept;
     [[nodiscard]] ID3D12Resource* GetPresentTexture(uint32_t slot) const noexcept;
 
 private:
     bool EnsureDirectCopyContext();
+    bool EnsureUploadBuffer();
+    bool WaitForGpu(uint64_t value, const std::atomic<bool>* cancel);
+    void ScaleCpuBGRAToUpload(
+        const uint8_t* src,
+        uint32_t src_width,
+        uint32_t src_height,
+        uint32_t src_pitch,
+        uint8_t alpha,
+        const std::atomic<bool>* cancel);
 
     D3D12Device& device_;
     uint32_t width_ = 0;
@@ -63,7 +82,12 @@ private:
     Microsoft::WRL::ComPtr<ID3D12Fence> direct_fence_;
     HANDLE direct_event_ = nullptr;
     uint64_t direct_fence_value_ = 0;
+    std::array<uint64_t, FRAME_LATENCY> slot_present_fence_{};
     uint32_t next_slot_ = 0;
+    Microsoft::WRL::ComPtr<ID3D12Resource> upload_buffer_;
+    void* upload_mapped_ = nullptr;
+    uint32_t upload_row_pitch_ = 0;
+    uint64_t upload_size_ = 0;
 };
 
 }  // namespace vro

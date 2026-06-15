@@ -5,6 +5,43 @@
 #include <algorithm>
 
 namespace vro {
+namespace {
+
+struct BridgeAccessGuard {
+    WGCCapture* wgc = nullptr;
+    bool active = false;
+
+    ~BridgeAccessGuard() {
+        Release();
+    }
+
+    void Release() {
+        if (!active) {
+            return;
+        }
+        active = false;
+        if (wgc) {
+            wgc->FinishFrame();
+        }
+    }
+};
+
+template<typename PopFn>
+bool PopLatestFrame(PopFn pop, CapturedFrame& out) {
+    CapturedFrame latest{};
+    bool got = false;
+    CapturedFrame tmp{};
+    while (pop(tmp)) {
+        latest = std::move(tmp);
+        got = true;
+    }
+    if (got) {
+        out = std::move(latest);
+    }
+    return got;
+}
+
+}  // namespace
 
 CaptureRouter::CaptureRouter(
     D3D12Device& device,
@@ -86,11 +123,18 @@ void CaptureRouter::RenderThreadProc() {
             CapturedFrame captured{};
             bool got = false;
             if (o.dxgi) {
-                got = o.dxgi->FrameBuffer().pop(captured);
+                got = PopLatestFrame(
+                    [&o](CapturedFrame& frame) { return o.dxgi->FrameBuffer().pop(frame); },
+                    captured);
             } else if (o.wgc) {
-                got = o.wgc->FrameBuffer().pop(captured);
+                got = PopLatestFrame(
+                    [&o](CapturedFrame& frame) { return o.wgc->FrameBuffer().pop(frame); },
+                    captured);
             }
-            if (!got || !captured.texture) {
+            if (!got) {
+                continue;
+            }
+            if (o.wgc && !captured.texture) {
                 continue;
             }
 
@@ -103,54 +147,6 @@ void CaptureRouter::RenderThreadProc() {
                 first_capture_logged = true;
             }
 
-            auto finish_capture = [&] {
-                if (o.dxgi) {
-                    o.dxgi->FinishFrame();
-                } else if (o.wgc) {
-                    o.wgc->FinishFrame();
-                }
-            };
-
-            bool bridge_ready = true;
-            if (o.dxgi) {
-                bridge_ready = o.dxgi->BeginFrame();
-            } else if (o.wgc) {
-                bridge_ready = o.wgc->BeginFrame();
-            }
-            if (!bridge_ready) {
-                static bool logged = false;
-                if (!logged) {
-                    log::Warn("Capture router: BeginFrame failed");
-                    logged = true;
-                }
-                if (o.dxgi) {
-                    o.dxgi->DiscardPendingFrame();
-                } else if (o.wgc) {
-                    o.wgc->DiscardPendingFrame();
-                }
-                continue;
-            }
-
-            bool copied_local = false;
-            ID3D12Resource* scratch = nullptr;
-            if (o.dxgi) {
-                copied_local = o.dxgi->CopyToLocalScratch(device_);
-                scratch = o.dxgi->LocalScratch();
-            } else if (o.wgc) {
-                copied_local = o.wgc->CopyToLocalScratch(device_);
-                scratch = o.wgc->LocalScratch();
-            }
-            finish_capture();
-
-            if (!copied_local || !scratch) {
-                static bool logged = false;
-                if (!logged) {
-                    log::Warn("Capture router: shared-to-local copy failed");
-                    logged = true;
-                }
-                continue;
-            }
-
             auto slot = pool_.AcquireOutputSlot();
             if (!slot.present) {
                 static bool logged = false;
@@ -161,14 +157,44 @@ void CaptureRouter::RenderThreadProc() {
                 continue;
             }
 
-            if (!pool_.CopyScratchToPresent(
-                    scratch, captured.width, captured.height, slot.slot)) {
-                static bool logged = false;
-                if (!logged) {
-                    log::Warn("Capture router: scratch-to-present copy failed");
-                    logged = true;
+            bool uploaded = false;
+            if (o.dxgi) {
+                uploaded = o.dxgi->UploadStagingToPresent(
+                    pool_,
+                    slot.slot,
+                    captured.width,
+                    captured.height,
+                    captured.staging_buffer,
+                    o.opacity,
+                    &running_);
+            } else if (o.wgc) {
+                BridgeAccessGuard bridge{};
+                if (!o.wgc->BeginFrame()) {
+                    o.wgc->DiscardPendingFrame();
+                    pool_.ReleaseSlot(slot.slot);
+                    continue;
                 }
+                bridge.wgc = o.wgc.get();
+                bridge.active = true;
+
+                if (!transparency_.Process(
+                        captured.texture.Get(),
+                        slot.texture.Get(),
+                        o.opacity,
+                        captured.width,
+                        captured.height)) {
+                    pool_.ReleaseSlot(slot.slot);
+                    continue;
+                }
+                bridge.Release();
+                uploaded = pool_.FinalizeSlotForPresent(slot.slot);
+            }
+
+            if (!uploaded) {
                 pool_.ReleaseSlot(slot.slot);
+                if (!running_.load(std::memory_order_relaxed)) {
+                    break;
+                }
                 continue;
             }
 
@@ -184,13 +210,16 @@ void CaptureRouter::RenderThreadProc() {
                 .opacity = o.opacity};
             if (!rendered_ring_.push(std::move(rf))) {
                 RenderedOverlayFrame discard{};
-                rendered_ring_.pop(discard);
+                static_cast<void>(rendered_ring_.pop(discard));
                 if (discard.processed.slot < FRAME_LATENCY) {
                     pool_.ReleaseSlot(discard.processed.slot);
                 }
-                rendered_ring_.push(std::move(rf));
+                static_cast<void>(rendered_ring_.push(std::move(rf)));
             }
             any = true;
+        }
+        if (!running_.load(std::memory_order_relaxed)) {
+            break;
         }
         if (!any) {
             Sleep(1);
