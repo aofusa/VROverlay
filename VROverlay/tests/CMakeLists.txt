@@ -8,6 +8,7 @@ set(TEST_SOURCES
     test_clock_battery.cpp
     test_simd_formatter.cpp
     test_thread_affinity.cpp
+    test_cpu_features.cpp
     ../Config/ConfigManager.cpp
     ../GPU/ShaderCompiler.cpp
     ../GPU/EmbeddedShaders.cpp
@@ -16,6 +17,7 @@ set(TEST_SOURCES
     ../SystemMonitor/BatteryPoller.cpp
     ../SystemMonitor/ClockReader.cpp
     ../include/ThreadAffinity.cpp
+    ../include/CpuFeatures.cpp
     ../SystemMonitor/SIMDFormatter.asm
     ${d3d12memoryallocator_SOURCE_DIR}/src/D3D12MemAlloc.cpp
 )
@@ -38,7 +40,7 @@ target_include_directories(VROverlayTests PRIVATE
 
 target_compile_options(VROverlayTests PRIVATE
     "$<$<COMPILE_LANGUAGE:CXX>:/O2>"
-    "$<$<COMPILE_LANGUAGE:CXX>:/arch:AVX512>"
+    "$<$<COMPILE_LANGUAGE:CXX>:/arch:AVX2>"
     "$<$<COMPILE_LANGUAGE:CXX>:/EHsc>"
     "$<$<COMPILE_LANGUAGE:CXX>:/W4>"
     "$<$<COMPILE_LANGUAGE:CXX>:/permissive->"

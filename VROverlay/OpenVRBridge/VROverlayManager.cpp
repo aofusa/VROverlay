@@ -1,4 +1,5 @@
 #include "OpenVRBridge/VROverlayManager.h"
+#include "include/ConsoleLog.h"
 #include "include/ThreadAffinity.h"
 
 #include <algorithm>
@@ -26,19 +27,23 @@ VROverlayManager::~VROverlayManager() {
 
 bool VROverlayManager::Initialize() {
     if (!vr::VR_IsHmdPresent()) {
+        log::Warn("OpenVR: HMD not present; VR overlays disabled");
         available_ = false;
         return false;
     }
     if (!vr::VR_IsRuntimeInstalled()) {
+        log::Warn("OpenVR: runtime not installed; VR overlays disabled");
         available_ = false;
         return false;
     }
     vr::EVRInitError err = vr::VRInitError_None;
     vr::VR_Init(&err, vr::VRApplication_Overlay);
     if (err != vr::VRInitError_None) {
+        log::Warn("OpenVR: VR_Init failed (%s)", vr::VR_GetVRInitErrorAsEnglishDescription(err));
         available_ = false;
         return false;
     }
+    log::Info("OpenVR initialized");
     available_ = true;
     return true;
 }

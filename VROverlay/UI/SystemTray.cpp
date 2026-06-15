@@ -1,4 +1,5 @@
 #include "UI/SystemTray.h"
+#include "include/ConsoleLog.h"
 
 namespace vro {
 
@@ -14,21 +15,35 @@ bool SystemTray::Initialize(HINSTANCE instance, const std::wstring& tooltip) {
     wc.lpfnWndProc = WndProc;
     wc.hInstance = instance_;
     wc.lpszClassName = L"VROverlayTrayClass";
-    RegisterClassW(&wc);
+    if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+        log::Error("RegisterClassW failed (GetLastError=%lu)", GetLastError());
+        return false;
+    }
 
     hwnd_ = CreateWindowW(L"VROverlayTrayClass", L"VROverlay", 0, 0, 0, 0, 0, nullptr, nullptr, instance_, nullptr);
     if (!hwnd_) {
+        log::Error("CreateWindowW failed (GetLastError=%lu)", GetLastError());
         return false;
     }
 
     nid_.cbSize = sizeof(nid_);
     nid_.hWnd = hwnd_;
     nid_.uID = 1;
-    nid_.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+    nid_.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
     nid_.uCallbackMessage = WM_TRAYICON;
     nid_.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
     wcsncpy_s(nid_.szTip, tooltip.c_str(), _TRUNCATE);
-    return Shell_NotifyIconW(NIM_ADD, &nid_) != FALSE;
+    if (!Shell_NotifyIconW(NIM_ADD, &nid_)) {
+        log::Error("Shell_NotifyIconW(NIM_ADD) failed (GetLastError=%lu)", GetLastError());
+        return false;
+    }
+
+    nid_.uVersion = NOTIFYICON_VERSION_4;
+    if (!Shell_NotifyIconW(NIM_SETVERSION, &nid_)) {
+        log::Warn("Shell_NotifyIconW(NIM_SETVERSION) failed (GetLastError=%lu)", GetLastError());
+    }
+    log::Info("System tray icon registered");
+    return true;
 }
 
 void SystemTray::Shutdown() {

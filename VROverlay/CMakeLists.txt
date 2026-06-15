@@ -116,6 +116,8 @@ set(SOURCES
     Config/ConfigManager.cpp
     UI/SystemTray.cpp
     include/ThreadAffinity.cpp
+    include/ConsoleLog.cpp
+    include/CpuFeatures.cpp
     ${d3d12memoryallocator_SOURCE_DIR}/src/D3D12MemAlloc.cpp
 )
 
@@ -138,7 +140,7 @@ target_include_directories(VROverlay PRIVATE
 target_compile_options(VROverlay PRIVATE
     "$<$<COMPILE_LANGUAGE:CXX>:/O2>"
     "$<$<COMPILE_LANGUAGE:CXX>:/GL>"
-    "$<$<COMPILE_LANGUAGE:CXX>:/arch:AVX512>"
+    "$<$<COMPILE_LANGUAGE:CXX>:/arch:AVX2>"
     "$<$<COMPILE_LANGUAGE:CXX>:/fp:fast>"
     "$<$<COMPILE_LANGUAGE:CXX>:/GR->"
     "$<$<COMPILE_LANGUAGE:CXX>:/EHsc>"

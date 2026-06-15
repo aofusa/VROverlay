@@ -10,6 +10,8 @@
 #include "SystemMonitor/ClockReader.h"
 #include "SystemMonitor/SIMDFormatter.h"
 #include "UI/SystemTray.h"
+#include "include/ConsoleLog.h"
+#include "include/CpuFeatures.h"
 #include "include/ThreadAffinity.h"
 
 #ifndef NOMINMAX
@@ -25,6 +27,82 @@
 namespace {
 
 std::atomic<bool> g_running{true};
+
+void LogFatalAndExit(const wchar_t* message, int code) {
+    vro::log::ErrorW(L"%s", message);
+    MessageBoxW(nullptr, message, L"VROverlay", MB_ICONERROR);
+    vro::log::Shutdown();
+    ExitProcess(static_cast<UINT>(code));
+}
+
+LONG WINAPI UnhandledExceptionLogger(EXCEPTION_POINTERS* info) {
+    if (info && info->ExceptionRecord) {
+        const DWORD code = info->ExceptionRecord->ExceptionCode;
+        if (code == EXCEPTION_ILLEGAL_INSTRUCTION) {
+            vro::log::Error(
+                "Unhandled EXCEPTION_ILLEGAL_INSTRUCTION at 0x%p",
+                info->ExceptionRecord->ExceptionAddress);
+            vro::log::Error(
+                "This CPU may lack required instruction support (AVX2).");
+        } else {
+            vro::log::Error("Unhandled exception 0x%08lX at 0x%p", code, info->ExceptionRecord->ExceptionAddress);
+        }
+    }
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+void LogStartupBanner() {
+    wchar_t exe_path[MAX_PATH]{};
+    GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
+    vro::log::InfoW(L"Executable: %s", exe_path);
+
+    wchar_t cwd[MAX_PATH]{};
+    GetCurrentDirectoryW(MAX_PATH, cwd);
+    vro::log::InfoW(L"Working directory: %s", cwd);
+}
+
+void LogCpuInfo() {
+    const auto cpu = vro::DetectCpuFeatures();
+    vro::log::Info(
+        "CPU features: SSE4.2=%s AVX=%s AVX2=%s AVX512F=%s",
+        cpu.sse42 ? "yes" : "no",
+        cpu.avx ? "yes" : "no",
+        cpu.avx2 ? "yes" : "no",
+        cpu.avx512f ? "yes" : "no");
+    if (!vro::CpuMeetsMinimumRequirements(cpu)) {
+        LogFatalAndExit(
+            L"CPU does not support AVX2. Rebuild with a compatible CPU or contact support.",
+            2);
+    }
+}
+
+void LogAdapterInfo(const vro::D3D12Device& device) {
+    const auto desc = device.AdapterDesc();
+    vro::log::InfoW(
+        L"GPU adapter: %s (vendor=0x%04X device=0x%04X dedicated=%llu MB shared=%llu MB)",
+        desc.Description,
+        desc.VendorId,
+        desc.DeviceId,
+        desc.DedicatedVideoMemory / (1024ull * 1024ull),
+        desc.SharedSystemMemory / (1024ull * 1024ull));
+}
+
+void LogOverlayConfig(const vro::AppConfig& config) {
+    vro::log::Info("Configured overlays: %zu", config.overlays.size());
+    for (size_t i = 0; i < config.overlays.size(); ++i) {
+        const auto& o = config.overlays[i];
+        vro::log::InfoW(
+            L"  [%zu] name=%s mode=%s opacity=%.2f",
+            i,
+            o.name.c_str(),
+            o.capture_mode == vro::CaptureMode::WGC ? L"wgc" : L"dxgi",
+            o.opacity);
+    }
+    vro::log::Info(
+        "Wrist HUD: enabled=%s flip_to_show=%s",
+        config.wrist_hud.enabled ? "yes" : "no",
+        config.wrist_hud.flip_to_show ? "yes" : "no");
+}
 
 void MonitorThreadProc(
     vro::ClockReader& clock,
@@ -113,34 +191,51 @@ void OpenVRThreadProc(
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
+    vro::log::Init();
+    SetUnhandledExceptionFilter(UnhandledExceptionLogger);
+
+    vro::log::Info("VROverlay starting");
+    LogStartupBanner();
+
     vro::DisablePowerThrottling();
-    vro::DetectCpuSets();
+    vro::log::Info("Power throttling disabled");
+
+    const auto cpu_sets = vro::DetectCpuSets();
+    vro::log::Info("CPU affinity masks: P=0x%llX E=0x%llX", cpu_sets.p_core_mask, cpu_sets.e_core_mask);
+    LogCpuInfo();
 
     vro::ConfigManager config_mgr;
     config_mgr.SetDefaults();
     auto& config = config_mgr.Mutable();
+    vro::log::Info("Runtime configuration loaded (in-memory defaults)");
+    LogOverlayConfig(config);
 
+    vro::log::Info("Initializing D3D12...");
     vro::D3D12Device device;
     if (!device.Initialize()) {
-        MessageBoxW(nullptr, L"D3D12 initialization failed.", L"VROverlay", MB_ICONERROR);
-        return 1;
+        LogFatalAndExit(L"D3D12 initialization failed.", 1);
     }
+    LogAdapterInfo(device);
+    vro::log::Info("D3D12 initialized");
 
+    vro::log::Info("Initializing resource pool (1920x1080)...");
     vro::ResourcePool pool(device);
     if (!pool.Initialize(1920, 1080)) {
-        MessageBoxW(nullptr, L"Resource pool initialization failed.", L"VROverlay", MB_ICONERROR);
-        return 1;
+        LogFatalAndExit(L"Resource pool initialization failed.", 1);
     }
+    vro::log::Info("Resource pool initialized");
 
+    vro::log::Info("Initializing embedded transparency shader...");
     vro::TransparencyProcessor alpha_processor(device);
     if (!alpha_processor.Initialize()) {
-        MessageBoxW(nullptr, L"Embedded shader initialization failed.", L"VROverlay", MB_ICONERROR);
-        return 1;
+        LogFatalAndExit(L"Embedded shader initialization failed.", 1);
     }
+    vro::log::Info("Transparency processor initialized");
 
     vro::CaptureRouter router(device, pool, alpha_processor);
     router.Configure(config.overlays);
     router.Start();
+    vro::log::Info("Capture router started");
 
     vro::VROverlayManager vr(device);
     const bool vr_ok = vr.Initialize();
@@ -148,15 +243,23 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         vr.CreateOverlays(config.overlays);
         vr.CreateWristHud(config.wrist_hud);
         vr.StartEventThread();
+        vro::log::Info("VR overlays created");
+    } else {
+        vro::log::Warn("Continuing in desktop-only mode (no VR runtime)");
     }
 
     vro::VRInputMonitor input;
     if (vr_ok) {
         input.Initialize();
+        vro::log::Info("VR input monitor initialized");
     }
 
     vro::WristHUDRenderer hud(device);
-    hud.Initialize(512, 256);
+    if (!hud.Initialize(512, 256)) {
+        vro::log::Warn("Wrist HUD renderer initialization failed");
+    } else {
+        vro::log::Info("Wrist HUD renderer initialized");
+    }
 
     vro::ClockReader clock;
     vro::BatteryPoller battery;
@@ -167,9 +270,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     std::thread openvr_thread(
         OpenVRThreadProc, std::ref(router), std::ref(vr), std::ref(input),
         std::ref(pool), std::ref(config));
+    vro::log::Info("Background threads started");
 
     vro::SystemTray tray;
-    tray.Initialize(instance, L"VROverlay - VR Desktop Overlay");
+    if (!tray.Initialize(instance, L"VROverlay - VR Desktop Overlay")) {
+        LogFatalAndExit(
+            L"System tray initialization failed. Check notification area settings.",
+            1);
+    }
+    vro::log::Info("VROverlay ready. Right-click the tray icon for controls.");
     tray.SetMenuCallback([&](UINT cmd) {
         if (cmd == vro::SystemTray::CMD_EXIT) {
             g_running = false;
@@ -222,5 +331,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     pool.Shutdown();
     device.Shutdown();
     tray.Shutdown();
+    vro::log::Info("VROverlay shutdown complete");
+    vro::log::Shutdown();
     return 0;
 }

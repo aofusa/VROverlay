@@ -8,6 +8,7 @@ extern int test_thread_affinity();
 extern int test_default_config();
 extern int test_embedded_shaders();
 extern int test_transparency_processor();
+extern int test_cpu_features();
 
 int main() {
     int failed = 0;
@@ -17,6 +18,7 @@ int main() {
     failed += test_clock_battery();
     failed += test_simd_formatter();
     failed += test_thread_affinity();
+    failed += test_cpu_features();
     failed += test_embedded_shaders();
     failed += test_transparency_processor();
 
