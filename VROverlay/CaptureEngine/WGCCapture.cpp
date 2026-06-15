@@ -70,6 +70,10 @@ void WGCCapture::Stop() {
     frame_ring_.clear();
 }
 
+bool WGCCapture::BeginFrame() {
+    return bridge_.BeginD3D12Access();
+}
+
 void WGCCapture::FinishFrame() {
     bridge_.EndD3D12Access();
 }

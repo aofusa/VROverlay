@@ -35,7 +35,7 @@ bool ResourcePool::Initialize(uint32_t width, uint32_t height) {
         ID3D12Resource* tex = nullptr;
         D3D12MA::Allocation* alloc = nullptr;
         if (FAILED(allocator->CreateResource(
-                &alloc_desc, &desc, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                &alloc_desc, &desc, D3D12_RESOURCE_STATE_COMMON,
                 nullptr, &alloc, IID_PPV_ARGS(&tex)))) {
             return false;
         }

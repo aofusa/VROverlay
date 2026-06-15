@@ -41,6 +41,10 @@ void DXGICapture::Stop() {
     frame_ring_.clear();
 }
 
+bool DXGICapture::BeginFrame() {
+    return bridge_.BeginD3D12Access();
+}
+
 void DXGICapture::FinishFrame() {
     bridge_.EndD3D12Access();
 }

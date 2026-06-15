@@ -93,6 +93,16 @@ void CaptureRouter::RenderThreadProc() {
                 continue;
             }
 
+            bool bridge_ready = true;
+            if (o.dxgi) {
+                bridge_ready = o.dxgi->BeginFrame();
+            } else if (o.wgc) {
+                bridge_ready = o.wgc->BeginFrame();
+            }
+            if (!bridge_ready) {
+                continue;
+            }
+
             auto slot = pool_.AcquireOutputSlot();
             if (!slot.texture) {
                 if (o.dxgi) {

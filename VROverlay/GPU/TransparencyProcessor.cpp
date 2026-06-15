@@ -129,6 +129,13 @@ bool TransparencyProcessor::Process(
         return false;
     }
 
+    const D3D12_RESOURCE_DESC dst_desc = dst->GetDesc();
+    const uint32_t proc_w = (std::min)(width, static_cast<uint32_t>(dst_desc.Width));
+    const uint32_t proc_h = (std::min)(height, static_cast<uint32_t>(dst_desc.Height));
+    if (proc_w == 0 || proc_h == 0) {
+        return false;
+    }
+
     cmd_alloc_->Reset();
     cmd_list_->Reset(cmd_alloc_.Get(), pso_.Get());
     cmd_list_->SetComputeRootSignature(root_sig_.Get());
@@ -159,8 +166,8 @@ bool TransparencyProcessor::Process(
     const PushConstants pc{0, 0, alpha, 0};
     cmd_list_->SetComputeRoot32BitConstants(1, 4, &pc, 0);
 
-    const uint32_t gx = (width + 31) / 32;
-    const uint32_t gy = (height + 31) / 32;
+    const uint32_t gx = (proc_w + 31) / 32;
+    const uint32_t gy = (proc_h + 31) / 32;
     cmd_list_->Dispatch(gx, gy, 1);
 
     Transition(cmd_list_.Get(), src, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON);

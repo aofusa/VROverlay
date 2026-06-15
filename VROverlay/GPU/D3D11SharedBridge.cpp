@@ -104,10 +104,6 @@ bool D3D11SharedBridge::CopyFrom(ID3D11Texture2D* src) {
         return false;
     }
 
-    if (d3d12_acquired_) {
-        return false;
-    }
-
     const HRESULT acquire = mutex_->AcquireSync(0, INFINITE);
     if (FAILED(acquire)) {
         static bool logged = false;
@@ -130,11 +126,19 @@ bool D3D11SharedBridge::CopyFrom(ID3D11Texture2D* src) {
         return false;
     }
 
-    const HRESULT d3d12_acquire = mutex_->AcquireSync(1, INFINITE);
-    if (FAILED(d3d12_acquire)) {
+    return true;
+}
+
+bool D3D11SharedBridge::BeginD3D12Access() {
+    if (!mutex_ || d3d12_acquired_) {
+        return false;
+    }
+
+    const HRESULT acquire = mutex_->AcquireSync(1, INFINITE);
+    if (FAILED(acquire)) {
         static bool logged = false;
         if (!logged) {
-            log::Warn("D3D11SharedBridge: D3D12 AcquireSync(1) failed (0x%08lX)", d3d12_acquire);
+            log::Warn("D3D11SharedBridge: AcquireSync(1) failed (0x%08lX)", acquire);
             logged = true;
         }
         return false;

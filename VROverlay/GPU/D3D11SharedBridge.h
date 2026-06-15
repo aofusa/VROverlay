@@ -19,6 +19,7 @@ public:
     void Shutdown();
 
     bool CopyFrom(ID3D11Texture2D* src);
+    bool BeginD3D12Access();
     void EndD3D12Access();
 
     [[nodiscard]] ID3D12Resource* D3D12Texture() const noexcept { return d3d12_.Get(); }

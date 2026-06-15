@@ -19,6 +19,7 @@ public:
 
     bool Start(const std::wstring& window_title);
     void Stop();
+    bool BeginFrame();
     void FinishFrame();
 
     [[nodiscard]] bool IsRunning() const noexcept { return running_.load(); }

@@ -26,6 +26,7 @@ public:
 
     bool Start(uint32_t monitor_index);
     void Stop();
+    bool BeginFrame();
     void FinishFrame();
 
     [[nodiscard]] bool IsRunning() const noexcept { return running_.load(); }
