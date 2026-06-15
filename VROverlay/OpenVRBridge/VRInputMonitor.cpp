@@ -76,14 +76,13 @@ bool VRInputMonitor::Update() {
     }
     pose_warned_ = false;
 
-    const auto& m = pose.mDeviceToAbsoluteTracking;
-    const float palm_up_dot = -m.m[0][1];
-    const bool flipped = palm_up_dot > 0.45f;
+    const float up_y = pose.mDeviceToAbsoluteTracking.m[1][1];
+    const bool flipped = up_y > 0.5f;
     if (flipped != wrist_flipped_.load()) {
         log::Info(
-            "VR input: wrist HUD visibility %s (palm up dot=%.2f)",
+            "VR input: wrist HUD visibility %s (up_y=%.2f)",
             flipped ? "show" : "hide",
-            palm_up_dot);
+            up_y);
     }
     wrist_flipped_ = flipped;
     return true;

@@ -162,14 +162,12 @@ AppConfig ConfigManager::CreateDefault() noexcept {
     AppConfig cfg;
     cfg.general.launch_minimized = true;
     cfg.general.start_with_steamvr = true;
-    cfg.general.debug_always_show_hand_overlays = true;
-
     cfg.wrist_hud.enabled = true;
     cfg.wrist_hud.width_meters = 0.18f;
     cfg.wrist_hud.show_battery = true;
     cfg.wrist_hud.show_time = true;
     cfg.wrist_hud.show_overlay_list = true;
-    cfg.wrist_hud.flip_to_show = false;
+    cfg.wrist_hud.flip_to_show = true;
 
     OverlayConfig desktop;
     desktop.name = L"MainDesktop";

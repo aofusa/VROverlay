@@ -37,7 +37,7 @@ struct WristHudConfig {
 struct GeneralConfig {
     bool launch_minimized = true;
     bool start_with_steamvr = true;
-    bool debug_always_show_hand_overlays = true;
+    bool debug_always_show_hand_overlays = false;
 };
 
 struct AppConfig {

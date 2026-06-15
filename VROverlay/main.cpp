@@ -94,10 +94,9 @@ void LogOverlayConfig(const vro::AppConfig& config) {
             o.opacity);
     }
     vro::log::Info(
-        "Wrist HUD: enabled=%s flip_to_show=%s debug_always_show=%s",
+        "Wrist HUD: enabled=%s flip_to_show=%s",
         config.wrist_hud.enabled ? "yes" : "no",
-        config.wrist_hud.flip_to_show ? "yes" : "no",
-        config.general.debug_always_show_hand_overlays ? "yes" : "no");
+        config.wrist_hud.flip_to_show ? "yes" : "no");
 }
 
 void MonitorThreadProc(
@@ -172,10 +171,12 @@ void OpenVRThreadProc(
                     frame.opacity);
                 pool.ReleaseSlot(frame.processed.slot);
             }
-            const bool wrist_visible = config.wrist_hud.enabled &&
-                (config.general.debug_always_show_hand_overlays ||
-                 !config.wrist_hud.flip_to_show || input.WristFlipped());
-            vr.SetWristHudVisible(wrist_visible);
+            if (config.wrist_hud.enabled) {
+                const bool visible = config.wrist_hud.flip_to_show
+                    ? input.WristFlipped()
+                    : true;
+                vr.SetWristHudVisible(visible);
+            }
         } else {
             vro::RenderedOverlayFrame frame{};
             while (router.PopRenderedFrame(frame)) {

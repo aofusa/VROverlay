@@ -122,14 +122,14 @@ vr::HmdMatrix34_t VROverlayManager::MakeHeadAnchoredTransform(const OverlayConfi
 
 vr::HmdMatrix34_t VROverlayManager::MakeLeftWristTransform() const {
     vr::HmdMatrix34_t wrist{};
-    wrist.m[0][0] = 0.0f;
-    wrist.m[0][2] = -1.0f;
-    wrist.m[1][1] = 1.0f;
-    wrist.m[2][0] = -1.0f;
+    wrist.m[0][0] = 1.0f;
+    wrist.m[1][1] = 0.0f;
+    wrist.m[1][2] = 1.0f;
+    wrist.m[2][1] = -1.0f;
     wrist.m[2][2] = 0.0f;
-    wrist.m[0][3] = 0.02f;
-    wrist.m[1][3] = -0.02f;
-    wrist.m[2][3] = 0.03f;
+    wrist.m[0][3] = 0.05f;
+    wrist.m[1][3] = -0.03f;
+    wrist.m[2][3] = 0.02f;
     return wrist;
 }
 
@@ -229,8 +229,10 @@ bool VROverlayManager::CreateWristHud(const WristHudConfig& config) {
     }
     overlay->SetOverlayWidthInMeters(wrist_handle_, config.width_meters);
     overlay->SetOverlayAlpha(wrist_handle_, 1.0f);
-    wrist_visible_ = true;
-    overlay->ShowOverlay(wrist_handle_);
+    wrist_visible_ = !config.flip_to_show;
+    if (wrist_visible_) {
+        overlay->ShowOverlay(wrist_handle_);
+    }
     log::Info("Wrist HUD overlay created");
     return true;
 }
@@ -384,7 +386,9 @@ void VROverlayManager::UpdateWristHudTexture(ID3D12Resource* texture) {
         log::Info("OpenVR: first wrist HUD texture submitted");
         wrist_texture_logged_ = true;
     }
-    vr::VROverlay()->ShowOverlay(wrist_handle_);
+    if (wrist_visible_) {
+        vr::VROverlay()->ShowOverlay(wrist_handle_);
+    }
 }
 
 void VROverlayManager::StartEventThread() {
