@@ -15,12 +15,14 @@ set(TEST_SOURCES
     test_overlay_input.cpp
     test_wrist_hud_layout.cpp
     test_wrist_hud_font.cpp
+    test_hud_pointer_interaction.cpp
     ../Config/ConfigManager.cpp
     ../Config/OverlayAttach.cpp
     ../OpenVRBridge/OverlayController.cpp
     ../OpenVRBridge/OverlayPlacement.cpp
     ../OpenVRBridge/OverlayInputHandler.cpp
     ../UI/WristHudLayout.cpp
+    ../UI/HudPointerInteraction.cpp
     ../GPU/WristHudFont.cpp
     ../GPU/ShaderCompiler.cpp
     ../GPU/EmbeddedShaders.cpp

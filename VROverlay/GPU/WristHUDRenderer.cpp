@@ -1,6 +1,7 @@
 #include "GPU/WristHUDRenderer.h"
 #include "GPU/WristHudFont.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace vro {
@@ -245,8 +246,90 @@ bool WristHUDRenderer::UploadPixelsToGpu() {
     return true;
 }
 
+void WristHUDRenderer::DrawFilledRect(
+    uint32_t* pixels,
+    uint32_t x0,
+    uint32_t y0,
+    uint32_t x1,
+    uint32_t y1,
+    uint32_t color) const noexcept {
+    if (!pixels) {
+        return;
+    }
+    const auto clamp_u32 = [](uint32_t value, uint32_t max_value) -> uint32_t {
+        return value > max_value ? max_value : value;
+    };
+    x0 = clamp_u32(x0, width_ - 1);
+    x1 = clamp_u32(x1, width_);
+    y0 = clamp_u32(y0, height_ - 1);
+    y1 = clamp_u32(y1, height_);
+    for (uint32_t y = y0; y < y1; ++y) {
+        for (uint32_t x = x0; x < x1; ++x) {
+            const uint32_t dst = pixels[y * width_ + x];
+            const uint32_t src_a = (color >> 24) & 0xFF;
+            const uint32_t src_r = (color >> 16) & 0xFF;
+            const uint32_t src_g = (color >> 8) & 0xFF;
+            const uint32_t src_b = color & 0xFF;
+            const uint32_t dst_a = (dst >> 24) & 0xFF;
+            const uint32_t dst_r = (dst >> 16) & 0xFF;
+            const uint32_t dst_g = (dst >> 8) & 0xFF;
+            const uint32_t dst_b = dst & 0xFF;
+            const uint32_t out_a = src_a + (dst_a * (255 - src_a)) / 255;
+            const uint32_t out_r = (src_r * src_a + dst_r * dst_a * (255 - src_a) / 255) / (out_a ? out_a : 1);
+            const uint32_t out_g = (src_g * src_a + dst_g * dst_a * (255 - src_a) / 255) / (out_a ? out_a : 1);
+            const uint32_t out_b = (src_b * src_a + dst_b * dst_a * (255 - src_a) / 255) / (out_a ? out_a : 1);
+            pixels[y * width_ + x] = (out_a << 24) | (out_r << 16) | (out_g << 8) | out_b;
+        }
+    }
+}
+
+void WristHUDRenderer::DrawPointerOverlay(
+    uint32_t* pixels,
+    const WristHudModel& model,
+    const HudPointerVisual& pointer) const noexcept {
+    if (!pixels || !pointer.pointer_valid) {
+        return;
+    }
+
+    const auto uv_to_x = [this](float u) -> uint32_t {
+        return static_cast<uint32_t>(std::clamp(u, 0.0f, 1.0f) * static_cast<float>(width_ - 1));
+    };
+    const auto uv_to_y = [this](float v) -> uint32_t {
+        return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * static_cast<float>(height_ - 1));
+    };
+
+    const HudParameter highlight =
+        pointer.active != HudParameter::None ? pointer.active : pointer.hover;
+    if (highlight != HudParameter::None) {
+        for (const auto& row : model.rows) {
+            if (row.parameter != highlight) {
+                continue;
+            }
+            const uint32_t x0 = uv_to_x(row.x0);
+            const uint32_t x1 = uv_to_x(row.x1);
+            const uint32_t y0 = uv_to_y(row.y0);
+            const uint32_t y1 = uv_to_y(row.y1);
+            DrawFilledRect(pixels, x0, y0, x1, y1, 0x4040A0FF);
+
+            const uint32_t slider_x = uv_to_x(std::clamp(pointer.slider_u, row.x0, row.x1));
+            DrawFilledRect(pixels, x0, y0, slider_x, y1, 0x6030FF60);
+
+            const uint32_t mid_y = (y0 + y1) / 2;
+            DrawFilledRect(pixels, x0, mid_y, uv_to_x(pointer.pointer_u), mid_y + 1, 0xC0FFFFFF);
+            break;
+        }
+    }
+
+    const uint32_t px = uv_to_x(pointer.pointer_u);
+    const uint32_t py = uv_to_y(pointer.pointer_v);
+    DrawFilledRect(pixels, px - 2, py - 2, px + 3, py + 3, 0xFFFFFFFF);
+    DrawFilledRect(pixels, px - 6, py, px + 7, py + 1, 0xE0FFFFFF);
+    DrawFilledRect(pixels, px, py - 6, px + 1, py + 7, 0xE0FFFFFF);
+}
+
 bool WristHUDRenderer::UpdateTexture(
-    const std::vector<HudTextLine>& lines,
+    const WristHudModel& model,
+    const HudPointerVisual& pointer,
     Microsoft::WRL::ComPtr<ID3D12Resource>& out_texture) {
     if (!upload_mapped_) {
         return false;
@@ -254,7 +337,7 @@ bool WristHUDRenderer::UpdateTexture(
 
     std::vector<uint32_t> pixels(width_ * height_, 0xC0202030);
     uint32_t y = 8;
-    for (const auto& line : lines) {
+    for (const auto& line : model.lines) {
         uint32_t x = 8;
         for (wchar_t ch : line.text) {
             DrawGlyph(ch, x, y, pixels.data(), width_);
@@ -262,6 +345,8 @@ bool WristHUDRenderer::UpdateTexture(
         }
         y += static_cast<uint32_t>(16 + line.y_offset);
     }
+
+    DrawPointerOverlay(pixels.data(), model, pointer);
 
     auto* dst_bytes = static_cast<uint8_t*>(upload_mapped_);
     for (uint32_t row = 0; row < height_; ++row) {

@@ -34,16 +34,10 @@ public:
         uint32_t device_index,
         ControllerInputSample& out) const noexcept;
 
-    [[nodiscard]] bool RaycastWristHud(
+    [[nodiscard]] bool RaycastHudPointer(
         vr::VROverlayHandle_t wrist_handle,
         uint32_t device_index,
-        float& out_u,
-        float& out_v) const noexcept;
-
-    void HandleHudButton(
-        HudButton button,
-        OverlayController& controller,
-        size_t overlay_index) noexcept;
+        HudPointerSample& out) const noexcept;
 
     void UpdateGrab(
         OverlayController& controller,

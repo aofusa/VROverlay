@@ -15,6 +15,7 @@ extern int test_overlay_placement();
 extern int test_overlay_input();
 extern int test_wrist_hud_layout();
 extern int test_wrist_hud_font();
+extern int test_hud_pointer_interaction();
 
 int main() {
     int failed = 0;
@@ -33,6 +34,7 @@ int main() {
     failed += test_overlay_input();
     failed += test_wrist_hud_layout();
     failed += test_wrist_hud_font();
+    failed += test_hud_pointer_interaction();
 
     if (failed == 0) {
         std::printf("All tests passed.\n");

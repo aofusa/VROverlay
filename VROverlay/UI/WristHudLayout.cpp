@@ -1,21 +1,32 @@
 #include "UI/WristHudLayout.h"
 
 #include "Config/OverlayAttach.h"
+#include "OpenVRBridge/OverlayController.h"
 
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <cwchar>
 #include <string>
 
 namespace vro {
 namespace {
 
-void AddButtonRegion(
+constexpr std::array<HandAttachMode, 6> kAttachSliderOrder{
+    HandAttachMode::RightPalm,
+    HandAttachMode::RightDorsal,
+    HandAttachMode::LeftPalm,
+    HandAttachMode::LeftDorsal,
+    HandAttachMode::WorldFixed,
+    HandAttachMode::None,
+};
+
+void AddParameterRow(
     WristHudModel& model,
-    HudButton button,
-    float x0,
+    HudParameter parameter,
     float y0,
-    float x1,
     float y1) {
-    model.buttons.push_back({button, x0, y0, x1, y1});
+    model.rows.push_back({parameter, 0.04f, y0, 0.96f, y1});
 }
 
 std::wstring OverlayShortName(const std::wstring& name) {
@@ -70,10 +81,109 @@ bool IsGlyphSupported(wchar_t ch) noexcept {
         case L' ':
         case L'[':
         case L']':
+        case L'>':
             return true;
         default:
             return false;
     }
+}
+
+float NormalizeSliderU(const HudParameterRow& row, float u) noexcept {
+    const float width = row.x1 - row.x0;
+    if (width <= 0.0f) {
+        return 0.0f;
+    }
+    return std::clamp((u - row.x0) / width, 0.0f, 1.0f);
+}
+
+float SliderUForOpacity(float opacity) noexcept {
+    return std::clamp(opacity, 0.0f, 1.0f);
+}
+
+HandAttachMode AttachModeAtSliderU(float normalized_u) noexcept {
+    const float t = std::clamp(normalized_u, 0.0f, 0.999f);
+    const int index = static_cast<int>(t * static_cast<float>(kAttachSliderOrder.size()));
+    const int clamped = index > 5 ? 5 : index;
+    return kAttachSliderOrder[static_cast<size_t>(clamped)];
+}
+
+float SliderUForAttach(HandAttachMode mode) noexcept {
+    for (size_t i = 0; i < kAttachSliderOrder.size(); ++i) {
+        if (kAttachSliderOrder[i] == mode) {
+            return (static_cast<float>(i) + 0.5f) / static_cast<float>(kAttachSliderOrder.size());
+        }
+    }
+    return 0.0f;
+}
+
+const HudParameterRow* FindHudParameterRow(
+    const WristHudModel& model,
+    HudParameter parameter) noexcept {
+    for (const auto& row : model.rows) {
+        if (row.parameter == parameter) {
+            return &row;
+        }
+    }
+    return nullptr;
+}
+
+bool ApplyHudParameterAtU(
+    HudParameter parameter,
+    float u,
+    const WristHudModel& model,
+    OverlayController& controller,
+    size_t overlay_index,
+    bool hud_enabled,
+    bool& out_hud_enabled) noexcept {
+    if (overlay_index >= controller.Count()) {
+        return false;
+    }
+    const auto* row = FindHudParameterRow(model, parameter);
+    if (!row) {
+        return false;
+    }
+
+    const float t = NormalizeSliderU(*row, u);
+    auto& state = controller.MutableState(overlay_index);
+    switch (parameter) {
+        case HudParameter::Visible: {
+            const bool next = t >= 0.5f;
+            if (state.visible == next) {
+                return false;
+            }
+            state.visible = next;
+            return true;
+        }
+        case HudParameter::Attach: {
+            const auto next = AttachModeAtSliderU(t);
+            if (state.attach == next) {
+                return false;
+            }
+            state.attach = next;
+            OverlayController::ApplyAttachPlacementDefaults(state);
+            return true;
+        }
+        case HudParameter::Opacity:
+            if (std::abs(state.opacity - t) < 0.002f) {
+                return false;
+            }
+            state.opacity = t;
+            return true;
+        case HudParameter::GrabMove: {
+            const bool next = t >= 0.5f;
+            if (state.grab_active == next) {
+                return false;
+            }
+            state.grab_active = next;
+            return true;
+        }
+        case HudParameter::HudPanel:
+            out_hud_enabled = t >= 0.5f;
+            return out_hud_enabled != hud_enabled;
+        case HudParameter::None:
+            break;
+    }
+    return false;
 }
 
 WristHudModel BuildWristHudModel(
@@ -106,51 +216,41 @@ WristHudModel BuildWristHudModel(
 
     model.lines.push_back({OverlayShortName(overlay_name)});
 
-    const std::wstring vis = state.visible ? L"[V] ON" : L"[V] OFF";
-    model.lines.push_back({vis});
-
-    const std::wstring attach = std::wstring(L"[A] ") + HandAttachToString(state.attach);
-    model.lines.push_back({attach});
+    model.lines.push_back({state.visible ? L"VISIBLE ON" : L"VISIBLE OFF"});
+    model.lines.push_back({std::wstring(L"ATTACH ") + HandAttachToString(state.attach)});
 
     wchar_t opacity_line[24]{};
     const int opacity_pct = static_cast<int>(state.opacity * 100.0f + 0.5f);
-    std::swprintf(opacity_line, 24, L"[O-] %02d%% [O+]", opacity_pct);
+    std::swprintf(opacity_line, 24, L"OPACITY %02d%%", opacity_pct);
     model.lines.push_back({opacity_line});
 
-    const std::wstring grab = state.grab_active ? L"[G] MOVE ON" : L"[G] MOVE OFF";
-    model.lines.push_back({grab});
+    model.lines.push_back({state.grab_active ? L"MOVE ON" : L"MOVE OFF"});
+    model.lines.push_back({hud_enabled ? L"HUD ON" : L"HUD OFF"});
+    model.lines.push_back({L"AIM POINT TRIG SLIDE"});
 
-    const std::wstring hud = hud_enabled ? L"[H] HUD ON" : L"[H] HUD OFF";
-    model.lines.push_back({hud});
-
-    model.lines.push_back({L"TRIG TAP GRIP DRAG"});
-
-    constexpr float left = 0.04f;
-    constexpr float right = 0.96f;
     constexpr float row_h = 0.10f;
     constexpr float panel_top = 0.42f;
     float row = panel_top;
-    AddButtonRegion(model, HudButton::ToggleVisible, left, row, right, row + row_h);
+    AddParameterRow(model, HudParameter::Visible, row, row + row_h);
     row += row_h;
-    AddButtonRegion(model, HudButton::CycleAttach, left, row, right, row + row_h);
+    AddParameterRow(model, HudParameter::Attach, row, row + row_h);
     row += row_h;
-    AddButtonRegion(model, HudButton::OpacityDown, left, row, 0.48f, row + row_h);
-    AddButtonRegion(model, HudButton::OpacityUp, 0.52f, row, right, row + row_h);
+    AddParameterRow(model, HudParameter::Opacity, row, row + row_h);
     row += row_h;
-    AddButtonRegion(model, HudButton::BeginGrab, left, row, right, row + row_h);
+    AddParameterRow(model, HudParameter::GrabMove, row, row + row_h);
     row += row_h;
-    AddButtonRegion(model, HudButton::ToggleHud, left, row, right, row + row_h);
+    AddParameterRow(model, HudParameter::HudPanel, row, row + row_h);
 
     return model;
 }
 
-HudButton HitTestHudButton(const WristHudModel& model, float u, float v) noexcept {
-    for (const auto& region : model.buttons) {
-        if (u >= region.x0 && u <= region.x1 && v >= region.y0 && v <= region.y1) {
-            return region.button;
+HudParameter HitTestHudParameter(const WristHudModel& model, float u, float v) noexcept {
+    for (const auto& row : model.rows) {
+        if (u >= row.x0 && u <= row.x1 && v >= row.y0 && v <= row.y1) {
+            return row.parameter;
         }
     }
-    return HudButton::None;
+    return HudParameter::None;
 }
 
 }  // namespace vro

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "GPU/WristHUDRenderer.h"
+#include "Config/ConfigManager.h"
 #include "OpenVRBridge/OverlayController.h"
 #include "SystemMonitor/BatteryPoller.h"
 #include "SystemMonitor/ClockReader.h"
@@ -11,27 +11,46 @@
 
 namespace vro {
 
-enum class HudButton {
-    None,
-    ToggleVisible,
-    OpacityUp,
-    OpacityDown,
-    CycleAttach,
-    BeginGrab,
-    ToggleHud,
+struct HudTextLine {
+    std::wstring text;
+    float y_offset = 0.0f;
 };
 
-struct HudButtonRegion {
-    HudButton button = HudButton::None;
-    float x0 = 0.0f;
+enum class HudParameter {
+    None,
+    Visible,
+    Attach,
+    Opacity,
+    GrabMove,
+    HudPanel,
+};
+
+struct HudParameterRow {
+    HudParameter parameter = HudParameter::None;
+    float x0 = 0.04f;
     float y0 = 0.0f;
-    float x1 = 0.0f;
+    float x1 = 0.96f;
     float y1 = 0.0f;
+};
+
+struct HudPointerSample {
+    bool valid = false;
+    float u = 0.0f;
+    float v = 0.0f;
+};
+
+struct HudPointerVisual {
+    bool pointer_valid = false;
+    float pointer_u = 0.0f;
+    float pointer_v = 0.0f;
+    HudParameter hover = HudParameter::None;
+    HudParameter active = HudParameter::None;
+    float slider_u = 0.0f;
 };
 
 struct WristHudModel {
     std::vector<HudTextLine> lines;
-    std::vector<HudButtonRegion> buttons;
+    std::vector<HudParameterRow> rows;
     size_t selected_overlay = 0;
 };
 
@@ -45,7 +64,22 @@ struct WristHudModel {
     bool hud_enabled,
     bool show_battery,
     bool show_time);
-[[nodiscard]] HudButton HitTestHudButton(const WristHudModel& model, float u, float v) noexcept;
+[[nodiscard]] HudParameter HitTestHudParameter(const WristHudModel& model, float u, float v) noexcept;
+[[nodiscard]] const HudParameterRow* FindHudParameterRow(
+    const WristHudModel& model,
+    HudParameter parameter) noexcept;
+[[nodiscard]] float NormalizeSliderU(const HudParameterRow& row, float u) noexcept;
+[[nodiscard]] float SliderUForOpacity(float opacity) noexcept;
+[[nodiscard]] float SliderUForAttach(HandAttachMode mode) noexcept;
+[[nodiscard]] HandAttachMode AttachModeAtSliderU(float normalized_u) noexcept;
+[[nodiscard]] bool ApplyHudParameterAtU(
+    HudParameter parameter,
+    float u,
+    const WristHudModel& model,
+    OverlayController& controller,
+    size_t overlay_index,
+    bool hud_enabled,
+    bool& out_hud_enabled) noexcept;
 [[nodiscard]] bool IsGlyphSupported(wchar_t ch) noexcept;
 
 }  // namespace vro

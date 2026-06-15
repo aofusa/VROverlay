@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GPU/D3D12Device.h"
+#include "UI/WristHudLayout.h"
 
 #include <d3d12.h>
 #include <string>
@@ -8,11 +9,6 @@
 #include <wrl/client.h>
 
 namespace vro {
-
-struct HudTextLine {
-    std::wstring text;
-    float y_offset = 0.0f;
-};
 
 class WristHUDRenderer {
 public:
@@ -22,7 +18,8 @@ public:
     void Shutdown();
 
     bool UpdateTexture(
-        const std::vector<HudTextLine>& lines,
+        const WristHudModel& model,
+        const HudPointerVisual& pointer,
         Microsoft::WRL::ComPtr<ID3D12Resource>& out_texture);
 
     [[nodiscard]] ID3D12Resource* FontAtlas() const noexcept { return font_atlas_.Get(); }
@@ -32,6 +29,17 @@ private:
     bool CreateCopyContext();
     bool UploadPixelsToGpu();
     void DrawGlyph(wchar_t ch, uint32_t x, uint32_t y, uint32_t* pixels, uint32_t stride);
+    void DrawFilledRect(
+        uint32_t* pixels,
+        uint32_t x0,
+        uint32_t y0,
+        uint32_t x1,
+        uint32_t y1,
+        uint32_t color) const noexcept;
+    void DrawPointerOverlay(
+        uint32_t* pixels,
+        const WristHudModel& model,
+        const HudPointerVisual& pointer) const noexcept;
 
     D3D12Device& device_;
     uint32_t width_ = 512;

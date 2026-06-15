@@ -122,6 +122,7 @@ set(SOURCES
     Config/OverlayAttach.cpp
     UI/SystemTray.cpp
     UI/WristHudLayout.cpp
+    UI/HudPointerInteraction.cpp
     include/ThreadAffinity.cpp
     include/ConsoleLog.cpp
     include/CpuFeatures.cpp

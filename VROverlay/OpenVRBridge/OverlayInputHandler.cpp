@@ -1,6 +1,7 @@
 #include "OpenVRBridge/OverlayInputHandler.h"
 
 #include <array>
+#include <cmath>
 
 namespace vro {
 
@@ -62,11 +63,11 @@ bool OverlayInputHandler::PollController(
     return out.pose.valid;
 }
 
-bool OverlayInputHandler::RaycastWristHud(
+bool OverlayInputHandler::RaycastHudPointer(
     vr::VROverlayHandle_t wrist_handle,
     uint32_t device_index,
-    float& out_u,
-    float& out_v) const noexcept {
+    HudPointerSample& out) const noexcept {
+    out = {};
     if (!vr::VROverlay() || wrist_handle == vr::k_ulOverlayHandleInvalid ||
         device_index == vr::k_unTrackedDeviceIndexInvalid) {
         return false;
@@ -81,54 +82,32 @@ bool OverlayInputHandler::RaycastWristHud(
     }
 
     const auto& m = pose.mDeviceToAbsoluteTracking;
+    const float forward_x = -m.m[0][2];
+    const float forward_y = -m.m[1][2];
+    const float forward_z = -m.m[2][2];
+    const float forward_len = std::sqrt(
+        forward_x * forward_x + forward_y * forward_y + forward_z * forward_z);
+    if (forward_len < 1e-4f) {
+        return false;
+    }
+
     vr::VROverlayIntersectionParams_t params{};
-    params.vSource = {
-        m.m[0][3] + m.m[0][2] * -0.02f,
-        m.m[1][3] + m.m[1][2] * -0.02f,
-        m.m[2][3] + m.m[2][2] * -0.02f};
-    params.vDirection = {-m.m[0][2], -m.m[1][2], -m.m[2][2]};
+    params.vSource = {m.m[0][3], m.m[1][3], m.m[2][3]};
+    params.vDirection = {
+        forward_x / forward_len,
+        forward_y / forward_len,
+        forward_z / forward_len};
     params.eOrigin = vr::TrackingUniverseStanding;
 
     vr::VROverlayIntersectionResults_t results{};
     if (!vr::VROverlay()->ComputeOverlayIntersection(wrist_handle, &params, &results)) {
         return false;
     }
-    out_u = results.vUVs.v[0];
-    out_v = results.vUVs.v[1];
-    return true;
-}
 
-void OverlayInputHandler::HandleHudButton(
-    HudButton button,
-    OverlayController& controller,
-    size_t overlay_index) noexcept {
-    switch (button) {
-        case HudButton::ToggleVisible:
-            controller.ToggleVisible(overlay_index);
-            break;
-        case HudButton::OpacityUp:
-            controller.AdjustOpacity(overlay_index, 0.05f);
-            break;
-        case HudButton::OpacityDown:
-            controller.AdjustOpacity(overlay_index, -0.05f);
-            break;
-        case HudButton::CycleAttach:
-            controller.CycleAttachMode(overlay_index);
-            break;
-        case HudButton::BeginGrab: {
-            auto& state = controller.MutableState(overlay_index);
-            if (state.grab_active) {
-                controller.EndGrab(overlay_index);
-                Reset();
-            } else {
-                controller.BeginGrab(overlay_index);
-                has_last_grab_pose_ = false;
-            }
-            break;
-        }
-        case HudButton::None:
-            break;
-    }
+    out.valid = true;
+    out.u = results.vUVs.v[0];
+    out.v = results.vUVs.v[1];
+    return true;
 }
 
 void OverlayInputHandler::UpdateGrab(

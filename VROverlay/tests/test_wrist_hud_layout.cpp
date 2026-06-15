@@ -37,14 +37,14 @@ int test_wrist_hud_layout() {
 
     failed += expect(!model.lines.empty(), "hud lines");
     failed += expect(model.lines[0].text == L"12:34", "clock line");
-    failed += expect(!model.buttons.empty(), "hud buttons");
-    failed += expect(model.lines.back().text == L"TRIG TAP GRIP DRAG", "hud help line");
+    failed += expect(!model.rows.empty(), "hud parameter rows");
+    failed += expect(model.lines.back().text == L"AIM POINT TRIG SLIDE", "hud help line");
 
-    const auto hit_visible = vro::HitTestHudButton(model, 0.5f, 0.46f);
-    failed += expect(hit_visible == vro::HudButton::ToggleVisible, "toggle hit region");
+    const auto hit_visible = vro::HitTestHudParameter(model, 0.5f, 0.46f);
+    failed += expect(hit_visible == vro::HudParameter::Visible, "visible row hit");
 
-    const auto hit_hud = vro::HitTestHudButton(model, 0.5f, 0.86f);
-    failed += expect(hit_hud == vro::HudButton::ToggleHud, "hud toggle hit region");
+    const auto hit_hud = vro::HitTestHudParameter(model, 0.5f, 0.86f);
+    failed += expect(hit_hud == vro::HudParameter::HudPanel, "hud row hit");
 
     failed += expect(vro::IsGlyphSupported(L'M'), "glyph M supported");
     failed += expect(!vro::IsGlyphSupported(L'@'), "glyph @ unsupported");

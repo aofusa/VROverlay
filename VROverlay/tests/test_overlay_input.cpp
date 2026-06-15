@@ -1,4 +1,5 @@
 #include "OpenVRBridge/OverlayInputHandler.h"
+#include "UI/WristHudLayout.h"
 
 #include <cstdio>
 
@@ -29,11 +30,25 @@ int test_overlay_input() {
     configs[0].hand_attach = vro::HandAttachMode::RightPalm;
     controller.Configure(configs);
 
-    vro::OverlayInputHandler input;
-    input.HandleHudButton(vro::HudButton::CycleAttach, controller, 0);
+    vro::ClockState clock{.time_hhmm = L"12:00"};
+    vro::BatteryState battery{};
+    const auto model = vro::BuildWristHudModel(
+        clock, battery, controller, L"MainDesktop", 0, true, false, true);
+
+    bool hud_enabled = true;
+    failed += expect(
+        vro::ApplyHudParameterAtU(
+            vro::HudParameter::Attach,
+            0.25f,
+            model,
+            controller,
+            0,
+            hud_enabled,
+            hud_enabled),
+        "attach slider apply");
     failed += expect(
         controller.State(0).attach == vro::HandAttachMode::RightDorsal,
-        "hud cycle attach");
+        "attach slider mode");
 
     if (failed == 0) {
         std::printf("PASS: overlay_input\n");
