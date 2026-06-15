@@ -9,6 +9,12 @@ extern int test_default_config();
 extern int test_embedded_shaders();
 extern int test_transparency_processor();
 extern int test_cpu_features();
+extern int test_overlay_attach();
+extern int test_overlay_controller();
+extern int test_overlay_placement();
+extern int test_overlay_input();
+extern int test_wrist_hud_layout();
+extern int test_wrist_hud_font();
 
 int main() {
     int failed = 0;
@@ -21,6 +27,12 @@ int main() {
     failed += test_cpu_features();
     failed += test_embedded_shaders();
     failed += test_transparency_processor();
+    failed += test_overlay_attach();
+    failed += test_overlay_controller();
+    failed += test_overlay_placement();
+    failed += test_overlay_input();
+    failed += test_wrist_hud_layout();
+    failed += test_wrist_hud_font();
 
     if (failed == 0) {
         std::printf("All tests passed.\n");

@@ -1,4 +1,5 @@
 #include "Config/ConfigManager.h"
+#include "Config/OverlayAttach.h"
 
 #include <algorithm>
 #include <charconv>
@@ -142,6 +143,27 @@ bool ConfigManager::ParseIni(std::wstring_view content, AppConfig& out) {
             if (auto it = kv.find(L"pos_z"); it != kv.end()) {
                 ParseFloat(it->second, oc.pos_z);
             }
+            if (auto it = kv.find(L"hand_attach"); it != kv.end()) {
+                HandAttachMode attach = HandAttachMode::None;
+                if (ParseHandAttach(it->second, attach)) {
+                    oc.hand_attach = attach;
+                }
+            }
+            if (auto it = kv.find(L"visible"); it != kv.end()) {
+                ParseBool(it->second, oc.visible);
+            }
+            if (auto it = kv.find(L"place_x"); it != kv.end()) {
+                ParseFloat(it->second, oc.place_x);
+                oc.has_custom_placement = true;
+            }
+            if (auto it = kv.find(L"place_y"); it != kv.end()) {
+                ParseFloat(it->second, oc.place_y);
+                oc.has_custom_placement = true;
+            }
+            if (auto it = kv.find(L"place_z"); it != kv.end()) {
+                ParseFloat(it->second, oc.place_z);
+                oc.has_custom_placement = true;
+            }
             out.overlays.push_back(std::move(oc));
         }
     }
@@ -219,7 +241,15 @@ bool ConfigManager::Save(std::wstring_view path) const {
         file << L"opacity = " << o.opacity << L"\n";
         file << L"pos_x = " << o.pos_x << L"\n";
         file << L"pos_y = " << o.pos_y << L"\n";
-        file << L"pos_z = " << o.pos_z << L"\n\n";
+        file << L"pos_z = " << o.pos_z << L"\n";
+        file << L"hand_attach = " << HandAttachToString(o.hand_attach) << L"\n";
+        file << L"visible = " << (o.visible ? L"true" : L"false") << L"\n";
+        if (o.has_custom_placement) {
+            file << L"place_x = " << o.place_x << L"\n";
+            file << L"place_y = " << o.place_y << L"\n";
+            file << L"place_z = " << o.place_z << L"\n";
+        }
+        file << L"\n";
     }
     return true;
 }

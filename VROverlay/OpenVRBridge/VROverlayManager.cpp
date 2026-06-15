@@ -1,4 +1,5 @@
 #include "OpenVRBridge/VROverlayManager.h"
+#include "Config/OverlayAttach.h"
 #include "OpenVRBridge/ControllerLookup.h"
 #include "include/ConsoleLog.h"
 #include "include/ThreadAffinity.h"
@@ -23,6 +24,18 @@ std::string WideToUtf8(const std::wstring& text) {
 float OverlayForwardDistance(const OverlayConfig& cfg) {
     const float configured = std::abs(cfg.pos_z);
     return configured > 0.1f ? configured : 1.5f;
+}
+
+vr::HmdMatrix34_t ApplyLocalOffset(
+    const vr::HmdMatrix34_t& base,
+    float offset_x,
+    float offset_y,
+    float offset_z) {
+    vr::HmdMatrix34_t transform = base;
+    transform.m[0][3] += offset_x;
+    transform.m[1][3] += offset_y;
+    transform.m[2][3] += offset_z;
+    return transform;
 }
 
 void LogOverlayError(const char* action, vr::EVROverlayError err) {
@@ -142,19 +155,64 @@ vr::HmdMatrix34_t VROverlayManager::MakeRightHandDorsalTransform() const {
     return hand;
 }
 
-vr::HmdMatrix34_t VROverlayManager::MakeRightHandPalmTransform() const {
+vr::HmdMatrix34_t VROverlayManager::MakeLeftHandDorsalTransform() const {
+    vr::HmdMatrix34_t hand{};
+    hand.m[0][2] = -1.0f;
+    hand.m[1][1] = 1.0f;
+    hand.m[2][0] = -1.0f;
+    hand.m[2][3] = -0.03f;
+    return hand;
+}
+
+vr::HmdMatrix34_t VROverlayManager::MakeLeftHandPalmTransform() const {
     return MakeLeftWristTransform();
 }
 
-vr::HmdMatrix34_t VROverlayManager::HandAttachTransform(HandAttachMode mode) const {
+vr::HmdMatrix34_t VROverlayManager::MakeRightHandPalmTransform() const {
+    vr::HmdMatrix34_t hand = MakeLeftWristTransform();
+    hand.m[0][3] = -hand.m[0][3];
+    hand.m[1][3] = -hand.m[1][3];
+    hand.m[2][3] = -hand.m[2][3];
+    return hand;
+}
+
+vr::HmdMatrix34_t VROverlayManager::MakeWorldFixedTransform(
+    const OverlayRuntimeState& state) const {
+    vr::HmdMatrix34_t transform{};
+    transform.m[0][0] = 1.0f;
+    transform.m[1][1] = 1.0f;
+    transform.m[2][2] = 1.0f;
+    transform.m[0][3] = state.world_x;
+    transform.m[1][3] = state.world_y;
+    transform.m[2][3] = state.world_z;
+    return transform;
+}
+
+vr::HmdMatrix34_t VROverlayManager::HandAttachTransform(
+    HandAttachMode mode,
+    const OverlayRuntimeState& state) const {
+    vr::HmdMatrix34_t base{};
     switch (mode) {
         case HandAttachMode::RightDorsal:
-            return MakeRightHandDorsalTransform();
+            base = MakeRightHandDorsalTransform();
+            break;
         case HandAttachMode::RightPalm:
-            return MakeRightHandPalmTransform();
+            base = MakeRightHandPalmTransform();
+            break;
+        case HandAttachMode::LeftDorsal:
+            base = MakeLeftHandDorsalTransform();
+            break;
+        case HandAttachMode::LeftPalm:
+            base = MakeLeftHandPalmTransform();
+            break;
         default:
             return {};
     }
+    return ApplyLocalOffset(
+        base,
+        state.attach_offset_x,
+        state.attach_offset_y,
+        state.attach_offset_z);
 }
 
 bool VROverlayManager::CreateOverlays(const std::vector<OverlayConfig>& configs) {
@@ -181,27 +239,54 @@ bool VROverlayManager::CreateOverlays(const std::vector<OverlayConfig>& configs)
         }
         overlay->SetOverlayWidthInMeters(ov.handle, cfg.width_meters);
         overlay->SetOverlayAlpha(ov.handle, cfg.opacity);
-        if (cfg.hand_attach != HandAttachMode::None) {
-            const uint32_t right = FindRightController();
-            if (right != vr::k_unTrackedDeviceIndexInvalid) {
-                right_controller_ = right;
-                const auto transform = HandAttachTransform(cfg.hand_attach);
-                overlay->SetOverlayTransformTrackedDeviceRelative(ov.handle, right, &transform);
+        if (HandAttachIsWorldFixed(cfg.hand_attach)) {
+            OverlayRuntimeState state{};
+            state.world_x = cfg.has_custom_placement ? cfg.place_x : cfg.pos_x;
+            state.world_y = cfg.has_custom_placement ? cfg.place_y : cfg.pos_y;
+            state.world_z = cfg.has_custom_placement ? cfg.place_z : cfg.pos_z;
+            const auto transform = MakeWorldFixedTransform(state);
+            overlay->SetOverlayTransformAbsolute(
+                ov.handle, vr::TrackingUniverseStanding, &transform);
+            log::Info(
+                "OpenVR: overlay '%s' attached to world-fixed space",
+                WideToUtf8(cfg.name).c_str());
+        } else if (HandAttachUsesRightController(cfg.hand_attach) ||
+                   HandAttachUsesLeftController(cfg.hand_attach)) {
+            const uint32_t controller = HandAttachUsesLeftController(cfg.hand_attach)
+                ? FindLeftController()
+                : FindRightController();
+            if (controller != vr::k_unTrackedDeviceIndexInvalid) {
+                if (HandAttachUsesLeftController(cfg.hand_attach)) {
+                    left_controller_ = controller;
+                } else {
+                    right_controller_ = controller;
+                }
+                OverlayRuntimeState state{
+                    .attach_offset_x = cfg.pos_x,
+                    .attach_offset_y = cfg.pos_y,
+                    .attach_offset_z = cfg.pos_z};
+                const auto transform = HandAttachTransform(cfg.hand_attach, state);
+                overlay->SetOverlayTransformTrackedDeviceRelative(
+                    ov.handle, controller, &transform);
                 log::Info(
-                    "OpenVR: overlay '%s' attached to right controller index %u (%s)",
+                    "OpenVR: overlay '%s' attached to controller index %u (%s)",
                     WideToUtf8(cfg.name).c_str(),
-                    right,
-                    cfg.hand_attach == HandAttachMode::RightDorsal ? "dorsal" : "palm");
+                    controller,
+                    WideToUtf8(HandAttachToString(cfg.hand_attach)).c_str());
             } else {
                 log::WarnW(
-                    L"OpenVR: overlay '%s' waiting for right controller",
+                    L"OpenVR: overlay '%s' waiting for controller",
                     cfg.name.c_str());
             }
         } else {
             const auto transform = MakeHeadAnchoredTransform(cfg);
             overlay->SetOverlayTransformAbsolute(ov.handle, vr::TrackingUniverseStanding, &transform);
         }
-        overlay->ShowOverlay(ov.handle);
+        if (cfg.visible) {
+            overlay->ShowOverlay(ov.handle);
+        } else {
+            overlay->HideOverlay(ov.handle);
+        }
         overlays_.push_back(ov);
     }
     return !overlays_.empty();
@@ -234,7 +319,62 @@ bool VROverlayManager::CreateWristHud(const WristHudConfig& config) {
     return true;
 }
 
-void VROverlayManager::UpdateTrackingTransforms() {
+uint32_t VROverlayManager::ControllerForAttach(HandAttachMode mode) const {
+    if (HandAttachUsesLeftController(mode)) {
+        return left_controller_;
+    }
+    if (HandAttachUsesRightController(mode)) {
+        return right_controller_;
+    }
+    return vr::k_unTrackedDeviceIndexInvalid;
+}
+
+void VROverlayManager::ApplyOverlayTransform(
+    size_t index,
+    const OverlayRuntimeState& state,
+    uint32_t left,
+    uint32_t right) {
+    if (!available_ || index >= overlays_.size()) {
+        return;
+    }
+    auto& ov = overlays_[index];
+    ov.config.visible = state.visible;
+    ov.config.opacity = state.opacity;
+    ov.config.hand_attach = state.attach;
+
+    auto* overlay = vr::VROverlay();
+    if (!state.visible) {
+        overlay->HideOverlay(ov.handle);
+        return;
+    }
+
+    if (HandAttachIsWorldFixed(state.attach)) {
+        const auto transform = MakeWorldFixedTransform(state);
+        overlay->SetOverlayTransformAbsolute(
+            ov.handle, vr::TrackingUniverseStanding, &transform);
+    } else if (HandAttachUsesLeftController(state.attach) ||
+               HandAttachUsesRightController(state.attach)) {
+        const uint32_t controller =
+            HandAttachUsesLeftController(state.attach) ? left : right;
+        if (controller == vr::k_unTrackedDeviceIndexInvalid) {
+            return;
+        }
+        const auto transform = HandAttachTransform(state.attach, state);
+        overlay->SetOverlayTransformTrackedDeviceRelative(ov.handle, controller, &transform);
+    } else {
+        OverlayConfig cfg = ov.config;
+        cfg.pos_x = state.attach_offset_x;
+        cfg.pos_y = state.attach_offset_y;
+        cfg.pos_z = state.attach_offset_z;
+        const auto transform = MakeHeadAnchoredTransform(cfg);
+        overlay->SetOverlayTransformAbsolute(ov.handle, vr::TrackingUniverseStanding, &transform);
+    }
+
+    overlay->SetOverlayAlpha(ov.handle, state.opacity);
+    overlay->ShowOverlay(ov.handle);
+}
+
+void VROverlayManager::UpdateTrackingTransforms(const OverlayController& controller) {
     if (!available_) {
         return;
     }
@@ -262,43 +402,35 @@ void VROverlayManager::UpdateTrackingTransforms() {
         right_controller_ = vr::k_unTrackedDeviceIndexInvalid;
     }
 
-    for (auto& ov : overlays_) {
-        if (ov.config.hand_attach != HandAttachMode::None) {
-            if (right == vr::k_unTrackedDeviceIndexInvalid) {
-                continue;
-            }
-            if (!vr::VRSystem()->IsTrackedDeviceConnected(right)) {
-                continue;
-            }
-            const auto transform = HandAttachTransform(ov.config.hand_attach);
-            const auto err = overlay->SetOverlayTransformTrackedDeviceRelative(
-                ov.handle, right, &transform);
-            LogOverlayError("SetOverlayTransformTrackedDeviceRelative", err);
-            overlay->ShowOverlay(ov.handle);
-        } else {
-            const auto transform = MakeHeadAnchoredTransform(ov.config);
-            overlay->SetOverlayTransformAbsolute(ov.handle, vr::TrackingUniverseStanding, &transform);
-        }
-    }
-
-    if (wrist_handle_ == vr::k_ulOverlayHandleInvalid) {
-        return;
-    }
-
-    const uint32_t left = FindLeftController();
+    uint32_t left = FindLeftController();
     if (left != vr::k_unTrackedDeviceIndexInvalid) {
         if (left != left_controller_) {
             log::Info("OpenVR: left controller tracked (index %u)", left);
             left_controller_ = left;
             left_controller_warned_ = false;
         }
-        const auto err = overlay->SetOverlayTransformTrackedDeviceRelative(
-            wrist_handle_, left, &wrist_transform_);
-        LogOverlayError("SetOverlayTransformTrackedDeviceRelative", err);
+    } else if (left_controller_ != vr::k_unTrackedDeviceIndexInvalid &&
+               vrctrl::IsConnectedController(left_controller_)) {
+        left = left_controller_;
     } else if (!left_controller_warned_) {
         log::Warn("OpenVR: left controller not found; wrist HUD transform not updated");
         left_controller_warned_ = true;
         left_controller_ = vr::k_unTrackedDeviceIndexInvalid;
+    }
+
+    for (size_t i = 0; i < overlays_.size(); ++i) {
+        if (i < controller.Count()) {
+            ApplyOverlayTransform(i, controller.State(i), left, right);
+        }
+    }
+
+    if (wrist_handle_ == vr::k_ulOverlayHandleInvalid) {
+        return;
+    }
+    if (left != vr::k_unTrackedDeviceIndexInvalid) {
+        const auto err = overlay->SetOverlayTransformTrackedDeviceRelative(
+            wrist_handle_, left, &wrist_transform_);
+        LogOverlayError("SetOverlayTransformTrackedDeviceRelative", err);
     }
 }
 
@@ -327,22 +459,30 @@ void VROverlayManager::SetOverlayTexture(size_t index, ID3D12Resource* texture, 
         }
         if (!overlay_texture_logged_[index]) {
             const auto& cfg = overlays_[index].config;
-            const char* attach = "head";
-            if (cfg.hand_attach == HandAttachMode::RightDorsal) {
-                attach = "right-dorsal";
-            } else if (cfg.hand_attach == HandAttachMode::RightPalm) {
-                attach = "right-palm";
-            }
             log::Info(
                 "OpenVR: first texture submitted for '%s' (overlay %zu, attach=%s)",
                 WideToUtf8(cfg.name).c_str(),
                 index,
-                attach);
+                WideToUtf8(HandAttachToString(cfg.hand_attach)).c_str());
             overlay_texture_logged_[index] = true;
         }
     }
     overlay->SetOverlayAlpha(overlays_[index].handle, opacity);
-    overlay->ShowOverlay(overlays_[index].handle);
+    if (overlays_[index].config.visible) {
+        overlay->ShowOverlay(overlays_[index].handle);
+    }
+}
+
+void VROverlayManager::SetOverlayVisible(size_t index, bool visible) {
+    if (!available_ || index >= overlays_.size()) {
+        return;
+    }
+    overlays_[index].config.visible = visible;
+    if (visible) {
+        vr::VROverlay()->ShowOverlay(overlays_[index].handle);
+    } else {
+        vr::VROverlay()->HideOverlay(overlays_[index].handle);
+    }
 }
 
 void VROverlayManager::SetOverlayOpacity(size_t index, float alpha) {

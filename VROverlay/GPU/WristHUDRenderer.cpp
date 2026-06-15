@@ -1,4 +1,5 @@
 #include "GPU/WristHUDRenderer.h"
+#include "GPU/WristHudFont.h"
 
 #include <cstring>
 
@@ -157,6 +158,14 @@ void WristHUDRenderer::DrawGlyph(
     } else if (ch == L'+') {
         static const uint8_t plus[] = {0x08, 0x08, 0x3E, 0x08, 0x08, 0, 0};
         pattern = plus;
+    } else if (ch == L'[' || ch == L']') {
+        static const uint8_t bracket_l[] = {0x0C, 0x10, 0x10, 0x10, 0x10, 0x0C, 0};
+        static const uint8_t bracket_r[] = {0x30, 0x08, 0x08, 0x08, 0x08, 0x30, 0};
+        pattern = ch == L'[' ? bracket_l : bracket_r;
+    } else if (const uint8_t* letter = wristfont::PatternForLetter(ch)) {
+        pattern = letter;
+    } else if (ch == L' ') {
+        return;
     } else {
         static const uint8_t dash[] = {0x08, 0x08, 0x08, 0x08, 0, 0, 0};
         pattern = dash;

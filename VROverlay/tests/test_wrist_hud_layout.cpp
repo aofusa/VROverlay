@@ -1,0 +1,52 @@
+#include "UI/WristHudLayout.h"
+
+#include <cstdio>
+
+namespace {
+
+int expect(bool cond, const char* msg) {
+    if (!cond) {
+        std::printf("FAIL: %s\n", msg);
+        return 1;
+    }
+    return 0;
+}
+
+}  // namespace
+
+int test_wrist_hud_layout() {
+    int failed = 0;
+
+    vro::BatteryState absent{};
+    failed += expect(vro::FormatBatteryLine(absent) == L"BAT ---", "battery absent label");
+
+    vro::BatteryState battery{.present = true, .charging = true, .percent = 87.0f};
+    failed += expect(vro::FormatBatteryLine(battery) == L"BAT +87%", "battery charging label");
+
+    std::vector<vro::OverlayConfig> configs(1);
+    configs[0].name = L"MainDesktop";
+    configs[0].opacity = 0.75f;
+    configs[0].hand_attach = vro::HandAttachMode::RightPalm;
+
+    vro::OverlayController controller;
+    controller.Configure(configs);
+
+    vro::ClockState clock{.time_hhmm = L"12:34"};
+    const auto model = vro::BuildWristHudModel(
+        clock, battery, controller, L"MainDesktop", 0, true, true);
+
+    failed += expect(!model.lines.empty(), "hud lines");
+    failed += expect(model.lines[0].text == L"12:34", "clock line");
+    failed += expect(!model.buttons.empty(), "hud buttons");
+
+    const auto hit = vro::HitTestHudButton(model, 0.5f, 0.56f);
+    failed += expect(hit == vro::HudButton::ToggleVisible, "toggle hit region");
+
+    failed += expect(vro::IsGlyphSupported(L'M'), "glyph M supported");
+    failed += expect(!vro::IsGlyphSupported(L'@'), "glyph @ unsupported");
+
+    if (failed == 0) {
+        std::printf("PASS: wrist_hud_layout\n");
+    }
+    return failed > 0 ? 1 : 0;
+}

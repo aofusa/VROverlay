@@ -9,7 +9,19 @@ set(TEST_SOURCES
     test_simd_formatter.cpp
     test_thread_affinity.cpp
     test_cpu_features.cpp
+    test_overlay_attach.cpp
+    test_overlay_controller.cpp
+    test_overlay_placement.cpp
+    test_overlay_input.cpp
+    test_wrist_hud_layout.cpp
+    test_wrist_hud_font.cpp
     ../Config/ConfigManager.cpp
+    ../Config/OverlayAttach.cpp
+    ../OpenVRBridge/OverlayController.cpp
+    ../OpenVRBridge/OverlayPlacement.cpp
+    ../OpenVRBridge/OverlayInputHandler.cpp
+    ../UI/WristHudLayout.cpp
+    ../GPU/WristHudFont.cpp
     ../GPU/ShaderCompiler.cpp
     ../GPU/EmbeddedShaders.cpp
     ../GPU/D3D12Device.cpp
@@ -37,6 +49,7 @@ set_source_files_properties(${EMBEDDED_SHADER_SOURCES} PROPERTIES GENERATED TRUE
 target_include_directories(VROverlayTests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/..
     ${CMAKE_CURRENT_SOURCE_DIR}/../include
+    ${openvr_SOURCE_DIR}/headers
     ${d3d12memoryallocator_SOURCE_DIR}/include
     ${CMAKE_BINARY_DIR}
 )
@@ -62,4 +75,5 @@ set_source_files_properties(../include/SimdDispatch.cpp PROPERTIES
 
 string(REPLACE "/RTC1" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
 
-target_link_libraries(VROverlayTests PRIVATE d3d12 dxgi dxguid d3dcompiler ntdll)
+target_link_libraries(VROverlayTests PRIVATE d3d12 dxgi dxguid d3dcompiler ntdll openvr_api64)
+target_compile_definitions(VROverlayTests PRIVATE OPENVR_BUILD_STATIC)

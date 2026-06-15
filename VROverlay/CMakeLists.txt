@@ -110,12 +110,18 @@ set(SOURCES
     GPU/ShaderCompiler.cpp
     GPU/TransparencyProcessor.cpp
     GPU/WristHUDRenderer.cpp
+    GPU/WristHudFont.cpp
     GPU/EmbeddedShaders.cpp
     OpenVRBridge/VROverlayManager.cpp
+    OpenVRBridge/OverlayController.cpp
+    OpenVRBridge/OverlayPlacement.cpp
+    OpenVRBridge/OverlayInputHandler.cpp
     SystemMonitor/BatteryPoller.cpp
     SystemMonitor/ClockReader.cpp
     Config/ConfigManager.cpp
+    Config/OverlayAttach.cpp
     UI/SystemTray.cpp
+    UI/WristHudLayout.cpp
     include/ThreadAffinity.cpp
     include/ConsoleLog.cpp
     include/CpuFeatures.cpp

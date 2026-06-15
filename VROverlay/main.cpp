@@ -1,14 +1,17 @@
 #include "CaptureEngine/CaptureRouter.h"
 #include "Config/ConfigManager.h"
+#include "Config/OverlayAttach.h"
 #include "GPU/D3D12Device.h"
 #include "GPU/ResourcePool.h"
 #include "GPU/TransparencyProcessor.h"
 #include "GPU/WristHUDRenderer.h"
+#include "OpenVRBridge/OverlayController.h"
+#include "OpenVRBridge/OverlayInputHandler.h"
 #include "OpenVRBridge/VROverlayManager.h"
 #include "SystemMonitor/BatteryPoller.h"
 #include "SystemMonitor/ClockReader.h"
-#include "SystemMonitor/SIMDFormatter.h"
 #include "UI/SystemTray.h"
+#include "UI/WristHudLayout.h"
 #include "include/AppMain.h"
 #include "include/ConsoleLog.h"
 #include "include/SimdDispatch.h"
@@ -97,67 +100,135 @@ void LogOverlayConfig(const vro::AppConfig& config) {
         config.wrist_hud.enabled ? "yes" : "no");
 }
 
-void MonitorThreadProc(
-    vro::ClockReader& clock,
-    vro::BatteryPoller& battery,
-    vro::WristHUDRenderer& hud,
+void SyncOverlayRuntime(
+    size_t index,
+    vro::OverlayController& controller,
+    vro::CaptureRouter& router,
     vro::VROverlayManager& vr,
     vro::AppConfig& config) {
-    vro::PinThreadToECores();
-    auto last_second = UINT32_MAX;
-    auto tick = GetTickCount64();
+    if (index >= controller.Count()) {
+        return;
+    }
+    const auto& state = controller.State(index);
+    router.SetOpacity(index, state.opacity);
+    vr.SetOverlayOpacity(index, state.opacity);
+    vr.SetOverlayVisible(index, state.visible);
+    if (index < config.overlays.size()) {
+        controller.SyncToConfig(index, config.overlays[index]);
+    }
+}
 
-    while (g_running.load()) {
-        const auto now = clock.Poll();
-        if (now.second != last_second) {
-            last_second = now.second;
-            if (!config.wrist_hud.enabled) {
-                Sleep(100);
-                continue;
-            }
-            std::vector<vro::HudTextLine> lines;
-            if (config.wrist_hud.show_time) {
-                lines.push_back({now.time_hhmm});
-            }
-            if (config.wrist_hud.show_battery) {
-                const auto bat = battery.Poll();
-                if (bat.present) {
-                    wchar_t pct[8]{};
-                    vro::simd::FormatUIntPercent(static_cast<uint32_t>(bat.percent), pct);
-                    std::wstring label = bat.charging ? L"+" : L"";
-                    label += pct;
-                    lines.push_back({label});
-                }
-            }
-            if (config.wrist_hud.show_overlay_list) {
-                for (size_t i = 0; i < config.overlays.size(); ++i) {
-                    lines.push_back({config.overlays[i].name});
-                }
-            }
-            Microsoft::WRL::ComPtr<ID3D12Resource> tex;
-            if (hud.UpdateTexture(lines, tex) && tex) {
-                vr.UpdateWristHudTexture(tex.Get());
+void ProcessHudInput(
+    vro::VROverlayManager& vr,
+    vro::OverlayController& controller,
+    vro::OverlayInputHandler& input,
+    const vro::WristHudModel& hud_model,
+    vro::CaptureRouter& router,
+    vro::AppConfig& config,
+    bool& trigger_was_pressed) {
+    const uint32_t left = vr.LeftControllerIndex();
+    vro::ControllerInputSample sample{};
+    if (!input.PollController(left, sample)) {
+        trigger_was_pressed = false;
+        return;
+    }
+
+    if (sample.trigger_pressed && !trigger_was_pressed) {
+        float u = 0.0f;
+        float v = 0.0f;
+        if (input.RaycastWristHud(vr.WristHudHandle(), left, u, v)) {
+            const auto button = vro::HitTestHudButton(hud_model, u, v);
+            if (button != vro::HudButton::None) {
+                input.HandleHudButton(button, controller, hud_model.selected_overlay);
+                SyncOverlayRuntime(hud_model.selected_overlay, controller, router, vr, config);
             }
         }
+    }
+    trigger_was_pressed = sample.trigger_pressed;
 
+    const size_t overlay_index = hud_model.selected_overlay;
+    if (overlay_index >= controller.Count()) {
+        return;
+    }
+    const auto& state = controller.State(overlay_index);
+    uint32_t grab_controller = vr::k_unTrackedDeviceIndexInvalid;
+    if (vro::HandAttachUsesLeftController(state.attach)) {
+        grab_controller = vr.LeftControllerIndex();
+    } else if (vro::HandAttachUsesRightController(state.attach)) {
+        grab_controller = vr.RightControllerIndex();
+    }
+
+    if (grab_controller != vr::k_unTrackedDeviceIndexInvalid) {
+        vro::ControllerInputSample grab_sample{};
+        if (input.PollController(grab_controller, grab_sample)) {
+            input.UpdateGrab(controller, overlay_index, grab_sample);
+            if (!grab_sample.grip_pressed && state.grab_active) {
+                SyncOverlayRuntime(overlay_index, controller, router, vr, config);
+            }
+        }
+    }
+}
+
+void MonitorThreadProc(vro::BatteryPoller& battery) {
+    vro::PinThreadToECores();
+    auto tick = GetTickCount64();
+    while (g_running.load()) {
         if (GetTickCount64() - tick > 5000) {
             battery.Poll();
             tick = GetTickCount64();
         }
-        Sleep(100);
+        Sleep(250);
     }
 }
 
 void OpenVRThreadProc(
     vro::CaptureRouter& router,
     vro::VROverlayManager& vr,
-    vro::ResourcePool& pool) {
+    vro::ResourcePool& pool,
+    vro::WristHUDRenderer& hud,
+    vro::ClockReader& clock,
+    vro::BatteryPoller& battery,
+    vro::OverlayController& controller,
+    vro::WristHudModel& hud_model,
+    vro::AppConfig& config) {
     vro::PinThreadToPCores();
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
 
+    vro::OverlayInputHandler input;
+    bool trigger_was_pressed = false;
+    auto last_hud_tick = GetTickCount64();
+
     while (g_running.load()) {
         if (vr.IsAvailable()) {
-            vr.UpdateTrackingTransforms();
+            vr.UpdateTrackingTransforms(controller);
+            ProcessHudInput(vr, controller, input, hud_model, router, config, trigger_was_pressed);
+
+            const auto tick = GetTickCount64();
+            if (config.wrist_hud.enabled && tick - last_hud_tick >= 100) {
+                last_hud_tick = tick;
+                const auto now = clock.Poll();
+                const auto bat = battery.Poll();
+                const size_t overlay_index = hud_model.selected_overlay < controller.Count()
+                    ? hud_model.selected_overlay
+                    : 0;
+                const std::wstring overlay_name =
+                    overlay_index < config.overlays.size()
+                        ? config.overlays[overlay_index].name
+                        : L"MainDesktop";
+                hud_model = vro::BuildWristHudModel(
+                    now,
+                    bat,
+                    controller,
+                    overlay_name,
+                    overlay_index,
+                    config.wrist_hud.show_battery,
+                    config.wrist_hud.show_time);
+                Microsoft::WRL::ComPtr<ID3D12Resource> tex;
+                if (hud.UpdateTexture(hud_model.lines, tex) && tex) {
+                    vr.UpdateWristHudTexture(tex.Get());
+                }
+            }
+
             vro::RenderedOverlayFrame latest{};
             bool got_frame = false;
             vro::RenderedOverlayFrame frame{};
@@ -169,11 +240,18 @@ void OpenVRThreadProc(
                 got_frame = true;
             }
             if (got_frame) {
+                const size_t idx = latest.overlay_index;
+                if (idx < controller.Count()) {
+                    const float opacity = controller.State(idx).opacity;
+                    latest.opacity = opacity;
+                }
                 if (pool.WaitForSlotPresentReady(latest.processed.slot, &g_running)) {
-                    ID3D12Resource* present = latest.processed.present
-                        ? latest.processed.present.Get()
-                        : latest.processed.texture.Get();
-                    vr.SetOverlayTexture(latest.overlay_index, present, latest.opacity);
+                    if (idx >= controller.Count() || controller.State(idx).visible) {
+                        ID3D12Resource* present = latest.processed.present
+                            ? latest.processed.present.Get()
+                            : latest.processed.texture.Get();
+                        vr.SetOverlayTexture(idx, present, latest.opacity);
+                    }
                 }
                 pool.ReleaseSlot(latest.processed.slot);
             }
@@ -238,6 +316,10 @@ int RunVROverlay(HINSTANCE instance) {
     vro::CaptureRouter router(device, pool, alpha_processor);
     router.Configure(config.overlays);
 
+    vro::OverlayController overlay_controller;
+    overlay_controller.Configure(config.overlays);
+    vro::WristHudModel hud_model;
+
     vro::VROverlayManager vr(device);
     const bool vr_ok = vr.Initialize();
     if (vr_ok) {
@@ -259,11 +341,18 @@ int RunVROverlay(HINSTANCE instance) {
     vro::ClockReader clock;
     vro::BatteryPoller battery;
 
-    std::thread monitor_thread(
-        MonitorThreadProc, std::ref(clock), std::ref(battery), std::ref(hud),
-        std::ref(vr), std::ref(config));
+    std::thread monitor_thread(MonitorThreadProc, std::ref(battery));
     std::thread openvr_thread(
-        OpenVRThreadProc, std::ref(router), std::ref(vr), std::ref(pool));
+        OpenVRThreadProc,
+        std::ref(router),
+        std::ref(vr),
+        std::ref(pool),
+        std::ref(hud),
+        std::ref(clock),
+        std::ref(battery),
+        std::ref(overlay_controller),
+        std::ref(hud_model),
+        std::ref(config));
     router.Start();
     vro::log::Info("Capture router started");
     vro::log::Info("Background threads started");
@@ -284,23 +373,25 @@ int RunVROverlay(HINSTANCE instance) {
             if (vr_ok) {
                 vr.SetWristHudVisible(config.wrist_hud.enabled);
             }
+        } else if (cmd == vro::SystemTray::CMD_TOGGLE_DESKTOP) {
+            overlay_controller.ToggleVisible(0);
+            if (vr_ok) {
+                SyncOverlayRuntime(0, overlay_controller, router, vr, config);
+            }
+        } else if (cmd == vro::SystemTray::CMD_CYCLE_ATTACH) {
+            overlay_controller.CycleAttachMode(0);
+            if (vr_ok) {
+                SyncOverlayRuntime(0, overlay_controller, router, vr, config);
+            }
         } else if (cmd == vro::SystemTray::CMD_OPACITY_UP) {
-            for (size_t i = 0; i < config.overlays.size(); ++i) {
-                const float a = (std::min)(1.0f, config.overlays[i].opacity + 0.05f);
-                config.overlays[i].opacity = a;
-                router.SetOpacity(i, a);
-                if (vr_ok) {
-                    vr.SetOverlayOpacity(i, a);
-                }
+            overlay_controller.AdjustOpacity(0, 0.05f);
+            if (vr_ok) {
+                SyncOverlayRuntime(0, overlay_controller, router, vr, config);
             }
         } else if (cmd == vro::SystemTray::CMD_OPACITY_DOWN) {
-            for (size_t i = 0; i < config.overlays.size(); ++i) {
-                const float a = (std::max)(0.0f, config.overlays[i].opacity - 0.05f);
-                config.overlays[i].opacity = a;
-                router.SetOpacity(i, a);
-                if (vr_ok) {
-                    vr.SetOverlayOpacity(i, a);
-                }
+            overlay_controller.AdjustOpacity(0, -0.05f);
+            if (vr_ok) {
+                SyncOverlayRuntime(0, overlay_controller, router, vr, config);
             }
         }
     });

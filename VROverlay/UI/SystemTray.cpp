@@ -99,6 +99,8 @@ void SystemTray::ShowContextMenu() {
         return;
     }
     AppendMenuW(menu, MF_STRING, CMD_TOGGLE_HUD, L"Toggle Wrist HUD");
+    AppendMenuW(menu, MF_STRING, CMD_TOGGLE_DESKTOP, L"Toggle Desktop Overlay");
+    AppendMenuW(menu, MF_STRING, CMD_CYCLE_ATTACH, L"Cycle Attach Mode");
     AppendMenuW(menu, MF_STRING, CMD_OPACITY_UP, L"Opacity +0.05");
     AppendMenuW(menu, MF_STRING, CMD_OPACITY_DOWN, L"Opacity -0.05");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);

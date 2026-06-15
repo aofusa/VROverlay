@@ -2,6 +2,7 @@
 
 #include "Config/ConfigManager.h"
 #include "GPU/D3D12Device.h"
+#include "OpenVRBridge/OverlayController.h"
 
 #include <atomic>
 #include <openvr.h>
@@ -31,26 +32,39 @@ public:
 
     void SetOverlayTexture(size_t index, ID3D12Resource* texture, float opacity);
     void SetOverlayOpacity(size_t index, float alpha);
+    void SetOverlayVisible(size_t index, bool visible);
     void UpdateWristHudTexture(ID3D12Resource* texture);
     void SetWristHudVisible(bool visible);
-    void UpdateTrackingTransforms();
+    void UpdateTrackingTransforms(const OverlayController& controller);
 
     void StartEventThread();
     void StopEventThread();
 
     [[nodiscard]] bool IsAvailable() const noexcept { return available_.load(); }
     [[nodiscard]] vr::IVROverlay* Overlay() const noexcept { return vr::VROverlay(); }
+    [[nodiscard]] vr::VROverlayHandle_t WristHudHandle() const noexcept { return wrist_handle_; }
+    [[nodiscard]] uint32_t LeftControllerIndex() const noexcept { return left_controller_; }
+    [[nodiscard]] uint32_t RightControllerIndex() const noexcept { return right_controller_; }
 
 private:
     void EventThreadProc();
     vr::HmdMatrix34_t MakeHeadAnchoredTransform(const OverlayConfig& cfg) const;
+    vr::HmdMatrix34_t MakeWorldFixedTransform(const OverlayRuntimeState& state) const;
     vr::HmdMatrix34_t MakeLeftWristTransform() const;
+    vr::HmdMatrix34_t MakeLeftHandDorsalTransform() const;
+    vr::HmdMatrix34_t MakeLeftHandPalmTransform() const;
     vr::HmdMatrix34_t MakeRightHandDorsalTransform() const;
     vr::HmdMatrix34_t MakeRightHandPalmTransform() const;
-    vr::HmdMatrix34_t HandAttachTransform(HandAttachMode mode) const;
+    vr::HmdMatrix34_t HandAttachTransform(HandAttachMode mode, const OverlayRuntimeState& state) const;
     uint32_t FindLeftController() const;
     uint32_t FindRightController() const;
+    uint32_t ControllerForAttach(HandAttachMode mode) const;
     bool GetHmdPose(vr::TrackedDevicePose_t& out) const;
+    void ApplyOverlayTransform(
+        size_t index,
+        const OverlayRuntimeState& state,
+        uint32_t left,
+        uint32_t right);
 
     D3D12Device& device_;
     std::vector<DesktopOverlay> overlays_;
