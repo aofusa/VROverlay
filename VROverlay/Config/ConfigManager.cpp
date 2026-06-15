@@ -174,22 +174,24 @@ AppConfig ConfigManager::CreateDefault() noexcept {
     desktop.name = L"MainDesktop";
     desktop.capture_mode = CaptureMode::DXGI;
     desktop.monitor_index = 0;
-    desktop.width_meters = 1.5f;
+    desktop.width_meters = 0.14f;
     desktop.opacity = 0.85f;
     desktop.pos_x = 0.0f;
     desktop.pos_y = 0.0f;
     desktop.pos_z = -1.5f;
+    desktop.hand_attach = HandAttachMode::RightDorsal;
     cfg.overlays.push_back(desktop);
 
     OverlayConfig browser;
     browser.name = L"BrowserWindow";
     browser.capture_mode = CaptureMode::WGC;
     browser.window_title = L"Firefox";
-    browser.width_meters = 1.2f;
+    browser.width_meters = 0.12f;
     browser.opacity = 0.90f;
     browser.pos_x = 0.5f;
     browser.pos_y = 0.0f;
     browser.pos_z = -1.5f;
+    browser.hand_attach = HandAttachMode::RightPalm;
     cfg.overlays.push_back(browser);
 
     return cfg;

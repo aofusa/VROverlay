@@ -10,6 +10,8 @@ namespace vro {
 
 enum class CaptureMode { DXGI, WGC };
 
+enum class HandAttachMode { None, RightDorsal, RightPalm };
+
 struct OverlayConfig {
     std::wstring name;
     CaptureMode capture_mode = CaptureMode::DXGI;
@@ -20,6 +22,7 @@ struct OverlayConfig {
     float pos_x = 0.0f;
     float pos_y = 0.0f;
     float pos_z = -1.5f;
+    HandAttachMode hand_attach = HandAttachMode::None;
 };
 
 struct WristHudConfig {

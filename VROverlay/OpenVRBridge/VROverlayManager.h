@@ -45,7 +45,11 @@ private:
     void EventThreadProc();
     vr::HmdMatrix34_t MakeHeadAnchoredTransform(const OverlayConfig& cfg) const;
     vr::HmdMatrix34_t MakeLeftWristTransform() const;
+    vr::HmdMatrix34_t MakeRightHandDorsalTransform() const;
+    vr::HmdMatrix34_t MakeRightHandPalmTransform() const;
+    vr::HmdMatrix34_t HandAttachTransform(HandAttachMode mode) const;
     uint32_t FindLeftController() const;
+    uint32_t FindRightController() const;
     bool GetHmdPose(vr::TrackedDevicePose_t& out) const;
 
     D3D12Device& device_;
@@ -54,7 +58,9 @@ private:
     vr::HmdMatrix34_t wrist_transform_{};
     bool wrist_visible_ = false;
     uint32_t left_controller_ = vr::k_unTrackedDeviceIndexInvalid;
+    uint32_t right_controller_ = vr::k_unTrackedDeviceIndexInvalid;
     bool left_controller_warned_ = false;
+    bool right_controller_warned_ = false;
     bool desktop_texture_logged_ = false;
     bool wrist_texture_logged_ = false;
     std::atomic<bool> available_{false};
