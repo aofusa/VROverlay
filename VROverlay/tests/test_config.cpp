@@ -52,6 +52,26 @@ opacity = 0.90
     failed += expect(cfg.overlays[0].opacity == 0.85f, "overlay0 opacity");
     failed += expect(cfg.overlays[1].capture_mode == vro::CaptureMode::WGC, "overlay1 wgc");
     failed += expect(cfg.wrist_hud.show_time, "wrist time");
+    failed += expect(
+        !vro::ConfigManager::ResolveUserConfigPath().empty(),
+        "config path resolved");
+
+    vro::ConfigManager mgr;
+    mgr.Mutable() = cfg;
+    mgr.Mutable().overlays[0].width_meters = 0.37f;
+    mgr.Mutable().overlays[0].has_custom_attach_transform = true;
+    mgr.Mutable().overlays[0].attach_transform[0][3] = 0.11f;
+    const std::wstring temp_path = L"vroverlay_test_config.ini";
+    failed += expect(mgr.Save(temp_path), "config save");
+    vro::ConfigManager reloaded;
+    failed += expect(reloaded.Load(temp_path), "config reload");
+    failed += expect(
+        reloaded.Get().overlays[0].width_meters == 0.37f,
+        "reloaded width meters");
+    failed += expect(
+        reloaded.Get().overlays[0].has_custom_attach_transform,
+        "reloaded custom attach flag");
+    std::remove("vroverlay_test_config.ini");
 
     if (failed == 0) {
         std::printf("PASS: config\n");

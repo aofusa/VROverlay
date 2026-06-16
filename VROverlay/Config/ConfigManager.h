@@ -74,6 +74,8 @@ public:
     void SetDefaults() noexcept { config_ = CreateDefault(); }
 
     [[nodiscard]] static AppConfig CreateDefault() noexcept;
+    [[nodiscard]] static std::wstring ResolveUserConfigPath() noexcept;
+    static bool EnsureUserConfigDirectory() noexcept;
     static bool ParseIni(std::wstring_view content, AppConfig& out);
 
 private:

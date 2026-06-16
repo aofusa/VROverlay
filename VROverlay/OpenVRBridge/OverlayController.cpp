@@ -48,6 +48,44 @@ void ClearCustomAttachTransform(OverlayRuntimeState& state) noexcept {
     state.attach_transform = {};
 }
 
+void ResetPlacementDefaults(OverlayRuntimeState& state) noexcept {
+    ClearCustomAttachTransform(state);
+    state.grab_depth_offset = 0.0f;
+    switch (state.attach) {
+        case HandAttachMode::None:
+            state.attach_offset_x = 0.0f;
+            state.attach_offset_y = 1.5f;
+            state.attach_offset_z = -1.5f;
+            state.has_custom_world = false;
+            state.has_world_rotation = false;
+            state.world_x = state.attach_offset_x;
+            state.world_y = state.attach_offset_y;
+            state.world_z = state.attach_offset_z;
+            state.world_transform =
+                TranslationTransform(state.world_x, state.world_y, state.world_z);
+            break;
+        case HandAttachMode::WorldFixed:
+            state.world_x = 0.0f;
+            state.world_y = 1.2f;
+            state.world_z = -1.5f;
+            state.world_transform =
+                TranslationTransform(state.world_x, state.world_y, state.world_z);
+            state.has_custom_world = true;
+            state.has_world_rotation = false;
+            break;
+        case HandAttachMode::RightPalm:
+        case HandAttachMode::RightDorsal:
+        case HandAttachMode::LeftPalm:
+        case HandAttachMode::LeftDorsal:
+            state.attach_offset_x = 0.0f;
+            state.attach_offset_y = 0.0f;
+            state.attach_offset_z = 0.0f;
+            state.has_custom_world = false;
+            state.has_world_rotation = false;
+            break;
+    }
+}
+
 }  // namespace
 
 void OverlayController::SyncWorldTranslation(OverlayRuntimeState& state) noexcept {
@@ -282,6 +320,18 @@ void OverlayController::EndGrab(size_t index, const GrabReleaseContext& release)
     state.grab_resize_last_forward_pos = 0.0f;
 }
 
+bool OverlayController::ResetOverlayPlacement(size_t index) noexcept {
+    if (index >= states_.size()) {
+        return false;
+    }
+    auto& state = states_[index];
+    if (state.grab_active) {
+        return false;
+    }
+    ResetPlacementDefaults(state);
+    return true;
+}
+
 void OverlayController::SyncToConfig(size_t index, OverlayConfig& config) const noexcept {
     if (index >= states_.size()) {
         return;
@@ -299,6 +349,8 @@ void OverlayController::SyncToConfig(size_t index, OverlayConfig& config) const 
         config.place_y = state.world_y;
         config.place_z = state.world_z;
         config.has_custom_placement = true;
+    } else {
+        config.has_custom_placement = false;
     }
     if (state.has_custom_attach_transform) {
         config.has_custom_attach_transform = true;

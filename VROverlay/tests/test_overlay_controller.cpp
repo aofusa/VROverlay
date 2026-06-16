@@ -184,6 +184,29 @@ int test_overlay_controller() {
         Near(controller.State(0).world_z, frozen_z),
         "resize end resync avoids jump");
 
+    controller.MutableState(0).grab_active = false;
+    controller.MutableState(0).attach = vro::HandAttachMode::RightPalm;
+    controller.MutableState(0).has_custom_attach_transform = true;
+    controller.MutableState(0).attach_offset_x = 0.12f;
+    controller.MutableState(0).width_meters = 0.42f;
+    failed += expect(controller.ResetOverlayPlacement(0), "reset placement");
+    failed += expect(
+        !controller.State(0).has_custom_attach_transform,
+        "reset clears custom attach");
+    failed += expect(
+        controller.State(0).attach_offset_x == 0.0f,
+        "reset clears attach offsets");
+    failed += expect(
+        controller.State(0).width_meters == 0.42f,
+        "reset preserves width");
+
+    vro::OverlayConfig reset_synced{};
+    controller.SyncToConfig(0, reset_synced);
+    failed += expect(reset_synced.width_meters == 0.42f, "sync preserves resized width");
+    failed += expect(
+        !reset_synced.has_custom_attach_transform,
+        "sync clears custom attach flag");
+
     if (failed == 0) {
         std::printf("PASS: overlay_controller\n");
     }

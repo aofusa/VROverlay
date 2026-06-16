@@ -83,5 +83,5 @@ set_source_files_properties(../include/SimdDispatch.cpp PROPERTIES
 
 string(REPLACE "/RTC1" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
 
-target_link_libraries(VROverlayTests PRIVATE d3d12 dxgi dxguid d3dcompiler ntdll openvr_api64)
+target_link_libraries(VROverlayTests PRIVATE d3d12 dxgi dxguid d3dcompiler ntdll shell32 openvr_api64)
 target_compile_definitions(VROverlayTests PRIVATE OPENVR_BUILD_STATIC)

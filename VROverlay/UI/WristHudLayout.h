@@ -23,6 +23,7 @@ enum class HudParameter {
     Opacity,
     GrabMove,
     HudPanel,
+    ResetPlacement,
 };
 
 struct HudParameterRow {

@@ -87,6 +87,21 @@ void LogAdapterInfo(const vro::D3D12Device& device) {
         desc.SharedSystemMemory / (1024ull * 1024ull));
 }
 
+struct SyncOverlayContext {
+    vro::CaptureRouter& router;
+    vro::VROverlayManager& vr;
+    vro::AppConfig& config;
+    vro::ConfigManager& config_mgr;
+    std::wstring config_path;
+};
+
+void PersistAppConfig(vro::ConfigManager& config_mgr, const std::wstring& config_path) {
+    vro::ConfigManager::EnsureUserConfigDirectory();
+    if (!config_mgr.Save(config_path)) {
+        vro::log::WarnW(L"Failed to save config: %s", config_path.c_str());
+    }
+}
+
 void LogOverlayConfig(const vro::AppConfig& config) {
     vro::log::Info("Configured overlays: %zu", config.overlays.size());
     for (size_t i = 0; i < config.overlays.size(); ++i) {
@@ -108,18 +123,23 @@ void LogOverlayConfig(const vro::AppConfig& config) {
 void SyncOverlayRuntime(
     size_t index,
     vro::OverlayController& controller,
-    vro::CaptureRouter& router,
-    vro::VROverlayManager& vr,
-    vro::AppConfig& config) {
+    SyncOverlayContext& ctx,
+    bool persist_to_disk) {
     if (index >= controller.Count()) {
         return;
     }
     const auto& state = controller.State(index);
-    router.SetOpacity(index, state.opacity);
-    vr.SetOverlayOpacity(index, state.opacity);
-    vr.SetOverlayVisible(index, state.visible);
-    if (index < config.overlays.size()) {
-        controller.SyncToConfig(index, config.overlays[index]);
+    ctx.router.SetOpacity(index, state.opacity);
+    ctx.vr.SetOverlayOpacity(index, state.opacity);
+    ctx.vr.SetOverlayVisible(index, state.visible);
+    if (index < ctx.config.overlays.size()) {
+        controller.SyncToConfig(index, ctx.config.overlays[index]);
+    }
+    if (ctx.vr.IsAvailable()) {
+        ctx.vr.UpdateTrackingTransforms(controller);
+    }
+    if (persist_to_disk) {
+        PersistAppConfig(ctx.config_mgr, ctx.config_path);
     }
 }
 
@@ -129,10 +149,10 @@ void ProcessHudInput(
     vro::OverlayInputHandler& input,
     vro::HudPointerInteraction& hud_interaction,
     const vro::WristHudModel& hud_model,
-    vro::CaptureRouter& router,
-    vro::AppConfig& config,
+    SyncOverlayContext& sync_ctx,
     vro::HudPointerVisual& hud_visual,
     bool& left_grip_was_pressed) {
+    auto& config = sync_ctx.config;
     const uint32_t left = vr.LeftControllerIndex();
     const uint32_t right = vr.RightControllerIndex();
     vro::ControllerInputSample left_sample{};
@@ -172,11 +192,12 @@ void ProcessHudInput(
             hud_model.selected_overlay,
             config.wrist_hud.enabled);
         if (result.overlay_dirty) {
-            SyncOverlayRuntime(hud_model.selected_overlay, controller, router, vr, config);
+            SyncOverlayRuntime(hud_model.selected_overlay, controller, sync_ctx, true);
         }
         if (result.hud_enabled_changed) {
             config.wrist_hud.enabled = result.hud_enabled;
             vr.SetWristHudVisible(config.wrist_hud.enabled);
+            PersistAppConfig(sync_ctx.config_mgr, sync_ctx.config_path);
         }
         hud_visual = hud_interaction.Visual();
     } else {
@@ -205,11 +226,11 @@ void ProcessHudInput(
                     vr.ApplyGrabTransform(overlay_index, controller.State(overlay_index));
                 }
                 if (grab_update.width_dirty) {
-                    SyncOverlayRuntime(overlay_index, controller, router, vr, config);
+                    SyncOverlayRuntime(overlay_index, controller, sync_ctx, false);
                 }
                 break;
             case vro::DesktopGrabAction::Ended:
-                SyncOverlayRuntime(overlay_index, controller, router, vr, config);
+                SyncOverlayRuntime(overlay_index, controller, sync_ctx, true);
                 break;
             case vro::DesktopGrabAction::None:
                 break;
@@ -232,15 +253,16 @@ void MonitorThreadProc(vro::BatteryPoller& battery) {
 }
 
 void OpenVRThreadProc(
-    vro::CaptureRouter& router,
-    vro::VROverlayManager& vr,
+    SyncOverlayContext& sync_ctx,
     vro::ResourcePool& pool,
     vro::WristHUDRenderer& hud,
     vro::ClockReader& clock,
     vro::BatteryPoller& battery,
     vro::OverlayController& controller,
-    vro::WristHudModel& hud_model,
-    vro::AppConfig& config) {
+    vro::WristHudModel& hud_model) {
+    auto& router = sync_ctx.router;
+    auto& vr = sync_ctx.vr;
+    auto& config = sync_ctx.config;
     vro::PinThreadToPCores();
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
 
@@ -283,8 +305,7 @@ void OpenVRThreadProc(
                 input,
                 hud_interaction,
                 hud_model,
-                router,
-                config,
+                sync_ctx,
                 hud_visual,
                 left_grip_was_pressed);
 
@@ -380,8 +401,13 @@ int RunVROverlay(HINSTANCE instance) {
 
     vro::ConfigManager config_mgr;
     config_mgr.SetDefaults();
+    const std::wstring config_path = vro::ConfigManager::ResolveUserConfigPath();
+    if (config_mgr.Load(config_path)) {
+        vro::log::InfoW(L"Loaded config from %s", config_path.c_str());
+    } else {
+        vro::log::InfoW(L"No config at %s, using defaults", config_path.c_str());
+    }
     auto& config = config_mgr.Mutable();
-    vro::log::Info("Runtime configuration loaded (in-memory defaults)");
     LogOverlayConfig(config);
 
     vro::log::Info("Initializing D3D12...");
@@ -416,13 +442,14 @@ int RunVROverlay(HINSTANCE instance) {
     vro::WristHudModel hud_model;
 
     vro::VROverlayManager vr(device);
+    SyncOverlayContext sync_ctx{router, vr, config, config_mgr, config_path};
     const bool vr_ok = vr.Initialize();
     if (vr_ok) {
         vr.CreateOverlays(config.overlays);
         vr.CreateWristHud(config.wrist_hud);
         vr.UpdateTrackingTransforms(overlay_controller);
         for (size_t i = 0; i < overlay_controller.Count(); ++i) {
-            SyncOverlayRuntime(i, overlay_controller, router, vr, config);
+            SyncOverlayRuntime(i, overlay_controller, sync_ctx, false);
         }
         vr.StartEventThread();
         vro::log::Info("VR overlays created");
@@ -443,15 +470,13 @@ int RunVROverlay(HINSTANCE instance) {
     std::thread monitor_thread(MonitorThreadProc, std::ref(battery));
     std::thread openvr_thread(
         OpenVRThreadProc,
-        std::ref(router),
-        std::ref(vr),
+        std::ref(sync_ctx),
         std::ref(pool),
         std::ref(hud),
         std::ref(clock),
         std::ref(battery),
         std::ref(overlay_controller),
-        std::ref(hud_model),
-        std::ref(config));
+        std::ref(hud_model));
     router.Start();
     vro::log::Info("Capture router started");
     vro::log::Info("Background threads started");
@@ -473,25 +498,26 @@ int RunVROverlay(HINSTANCE instance) {
             if (vr_ok) {
                 vr.SetWristHudVisible(config.wrist_hud.enabled);
             }
+            PersistAppConfig(config_mgr, config_path);
         } else if (cmd == vro::SystemTray::CMD_TOGGLE_DESKTOP) {
             overlay_controller.ToggleVisible(0);
             if (vr_ok) {
-                SyncOverlayRuntime(0, overlay_controller, router, vr, config);
+                SyncOverlayRuntime(0, overlay_controller, sync_ctx, true);
             }
         } else if (cmd == vro::SystemTray::CMD_CYCLE_ATTACH) {
             overlay_controller.CycleAttachMode(0);
             if (vr_ok) {
-                SyncOverlayRuntime(0, overlay_controller, router, vr, config);
+                SyncOverlayRuntime(0, overlay_controller, sync_ctx, true);
             }
         } else if (cmd == vro::SystemTray::CMD_OPACITY_UP) {
             overlay_controller.AdjustOpacity(0, 0.05f);
             if (vr_ok) {
-                SyncOverlayRuntime(0, overlay_controller, router, vr, config);
+                SyncOverlayRuntime(0, overlay_controller, sync_ctx, true);
             }
         } else if (cmd == vro::SystemTray::CMD_OPACITY_DOWN) {
             overlay_controller.AdjustOpacity(0, -0.05f);
             if (vr_ok) {
-                SyncOverlayRuntime(0, overlay_controller, router, vr, config);
+                SyncOverlayRuntime(0, overlay_controller, sync_ctx, true);
             }
         }
     });
@@ -501,6 +527,10 @@ int RunVROverlay(HINSTANCE instance) {
     }
 
     g_running = false;
+    for (size_t i = 0; i < overlay_controller.Count(); ++i) {
+        overlay_controller.SyncToConfig(i, config.overlays[i]);
+    }
+    PersistAppConfig(config_mgr, config_path);
     router.Stop();
     if (vr_ok) {
         vr.StopEventThread();

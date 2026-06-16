@@ -63,6 +63,17 @@ int test_overlay_input() {
         !vro::OverlayInputHandler::DesktopGrabBeginEligible(false, 0.50f, false),
         "grab begin requires grip edge");
 
+    failed += expect(
+        vro::ApplyHudParameterAtU(
+            vro::HudParameter::ResetPlacement,
+            0.75f,
+            model,
+            controller,
+            0,
+            hud_enabled,
+            hud_enabled),
+        "reset placement apply");
+
     if (failed == 0) {
         std::printf("PASS: overlay_input\n");
     }

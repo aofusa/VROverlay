@@ -46,6 +46,9 @@ int test_wrist_hud_layout() {
     const auto hit_hud = vro::HitTestHudParameter(model, 0.5f, vro::HudLineCenterV(7));
     failed += expect(hit_hud == vro::HudParameter::HudPanel, "hud row hit");
 
+    const auto hit_reset = vro::HitTestHudParameter(model, 0.5f, vro::HudLineCenterV(8));
+    failed += expect(hit_reset == vro::HudParameter::ResetPlacement, "reset row hit");
+
     failed += expect(vro::IsGlyphSupported(L'M'), "glyph M supported");
     failed += expect(!vro::IsGlyphSupported(L'@'), "glyph @ unsupported");
 

@@ -202,6 +202,11 @@ bool ApplyHudParameterAtU(
             return true;
         case HudParameter::GrabMove:
             return false;
+        case HudParameter::ResetPlacement:
+            if (t < 0.5f) {
+                return false;
+            }
+            return controller.ResetOverlayPlacement(overlay_index);
         case HudParameter::HudPanel:
             out_hud_enabled = t >= 0.5f;
             return out_hud_enabled != hud_enabled;
@@ -254,6 +259,7 @@ WristHudModel BuildWristHudModel(
     const size_t move_line =
         AppendHudLine(model, {state.grab_active ? L"GRIPPING" : L"GRIP MOVE"});
     const size_t hud_line = AppendHudLine(model, {hud_enabled ? L"HUD ON" : L"HUD OFF"});
+    const size_t reset_line = AppendHudLine(model, {L"RESET POS OFF"});
     AppendHudLine(model, {L"AIM POINT TRIG SLIDE"});
 
     AddParameterRowForLine(model, HudParameter::Visible, visible_line);
@@ -261,6 +267,7 @@ WristHudModel BuildWristHudModel(
     AddParameterRowForLine(model, HudParameter::Opacity, opacity_line_index);
     AddParameterRowForLine(model, HudParameter::GrabMove, move_line);
     AddParameterRowForLine(model, HudParameter::HudPanel, hud_line);
+    AddParameterRowForLine(model, HudParameter::ResetPlacement, reset_line);
 
     return model;
 }

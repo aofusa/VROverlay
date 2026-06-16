@@ -1,6 +1,8 @@
 #include "Config/ConfigManager.h"
 #include "Config/OverlayAttach.h"
 
+#include <ShlObj.h>
+
 #include <algorithm>
 #include <charconv>
 #include <cstdio>
@@ -215,6 +217,27 @@ AppConfig ConfigManager::CreateDefault() noexcept {
     cfg.overlays.push_back(desktop);
 
     return cfg;
+}
+
+std::wstring ConfigManager::ResolveUserConfigPath() noexcept {
+    wchar_t appdata[MAX_PATH]{};
+    if (FAILED(SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, SHGFP_TYPE_CURRENT, appdata))) {
+        return L"config.ini";
+    }
+    return std::wstring(appdata) + L"\\VROverlay\\config.ini";
+}
+
+bool ConfigManager::EnsureUserConfigDirectory() noexcept {
+    const auto config_path = ResolveUserConfigPath();
+    const auto slash = config_path.find_last_of(L"\\/");
+    if (slash == std::wstring::npos) {
+        return false;
+    }
+    const std::wstring directory = config_path.substr(0, slash);
+    if (CreateDirectoryW(directory.c_str(), nullptr) != 0) {
+        return true;
+    }
+    return GetLastError() == ERROR_ALREADY_EXISTS;
 }
 
 bool ConfigManager::Load(std::wstring_view path) {

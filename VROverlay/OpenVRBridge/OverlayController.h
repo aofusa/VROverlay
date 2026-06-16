@@ -60,6 +60,7 @@ public:
         const vr::HmdMatrix34_t& controller_world,
         bool resize_armed) noexcept;
     void EndGrab(size_t index, const GrabReleaseContext& release = {}) noexcept;
+    [[nodiscard]] bool ResetOverlayPlacement(size_t index) noexcept;
     void SyncToConfig(size_t index, OverlayConfig& config) const noexcept;
 
     static void ApplyAttachPlacementDefaults(OverlayRuntimeState& state) noexcept;
