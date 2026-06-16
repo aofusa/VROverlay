@@ -54,6 +54,14 @@ public:
         uint32_t device_index,
         HudPointerSample& out) const noexcept;
 
+    [[nodiscard]] bool RaycastOverlayPointerBest(
+        vr::VROverlayHandle_t overlay_handle,
+        float overlay_aspect,
+        uint32_t left_device,
+        uint32_t right_device,
+        HudPointerSample& out,
+        uint32_t& out_device) const noexcept;
+
     [[nodiscard]] bool RaycastHudPointerBest(
         vr::VROverlayHandle_t wrist_handle,
         uint32_t left_device,

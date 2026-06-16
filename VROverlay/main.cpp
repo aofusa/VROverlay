@@ -278,6 +278,24 @@ void OpenVRThreadProc(
                 hud_visual,
                 left_grip_was_pressed);
 
+            vro::HudPointerSample desktop_pointer{};
+            const size_t desktop_index = hud_model.selected_overlay;
+            if (desktop_index < controller.Count()) {
+                const auto& desktop_state = controller.State(desktop_index);
+                if (desktop_state.visible && !desktop_state.grab_active) {
+                    uint32_t aim_device = vr::k_unTrackedDeviceIndexInvalid;
+                    const float desktop_aspect =
+                        pool.Width() / static_cast<float>(pool.Height());
+                    static_cast<void>(input.RaycastOverlayPointerBest(
+                        vr.OverlayHandle(desktop_index),
+                        desktop_aspect,
+                        vr.LeftControllerIndex(),
+                        vr.RightControllerIndex(),
+                        desktop_pointer,
+                        aim_device));
+                }
+            }
+
             if (config.wrist_hud.enabled && !hud_model.lines.empty()) {
                 Microsoft::WRL::ComPtr<ID3D12Resource> tex;
                 if (hud.UpdateTexture(hud_model, hud_visual, tex) && tex) {
@@ -303,6 +321,13 @@ void OpenVRThreadProc(
                 }
                 if (pool.WaitForSlotPresentReady(latest.processed.slot, &g_running)) {
                     if (idx < controller.Count() && controller.State(idx).visible) {
+                        if (desktop_pointer.valid && idx == desktop_index) {
+                            static_cast<void>(pool.CompositePointerOverlay(
+                                latest.processed.slot,
+                                desktop_pointer.u,
+                                desktop_pointer.v,
+                                &g_running));
+                        }
                         ID3D12Resource* present = latest.processed.present
                             ? latest.processed.present.Get()
                             : latest.processed.texture.Get();

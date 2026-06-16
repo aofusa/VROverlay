@@ -11,6 +11,8 @@ set(TEST_SOURCES
     test_cpu_features.cpp
     test_overlay_attach.cpp
     test_transform_math.cpp
+    test_overlay_pointer_draw.cpp
+    ../UI/OverlayPointerDraw.cpp
     test_overlay_controller.cpp
     test_overlay_placement.cpp
     test_overlay_input.cpp

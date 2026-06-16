@@ -48,6 +48,7 @@ public:
     [[nodiscard]] bool IsAvailable() const noexcept { return available_.load(); }
     [[nodiscard]] vr::IVROverlay* Overlay() const noexcept { return vr::VROverlay(); }
     [[nodiscard]] vr::VROverlayHandle_t WristHudHandle() const noexcept { return wrist_handle_; }
+    [[nodiscard]] vr::VROverlayHandle_t OverlayHandle(size_t index) const noexcept;
     [[nodiscard]] uint32_t LeftControllerIndex() const noexcept { return left_controller_; }
     [[nodiscard]] uint32_t RightControllerIndex() const noexcept { return right_controller_; }
 

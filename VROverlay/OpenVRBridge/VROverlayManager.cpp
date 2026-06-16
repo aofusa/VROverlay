@@ -187,6 +187,13 @@ vr::HmdMatrix34_t VROverlayManager::MakeWorldFixedTransform(
     return TranslationTransform(state.world_x, state.world_y, state.world_z);
 }
 
+vr::VROverlayHandle_t VROverlayManager::OverlayHandle(size_t index) const noexcept {
+    if (index >= overlays_.size()) {
+        return vr::k_ulOverlayHandleInvalid;
+    }
+    return overlays_[index].handle;
+}
+
 bool VROverlayManager::TryGetOverlayWorldTransform(
     size_t index,
     vr::HmdMatrix34_t& out) const noexcept {

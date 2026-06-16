@@ -54,6 +54,11 @@ public:
         const std::atomic<bool>* cancel = nullptr);
     void ReleaseSlot(uint32_t slot);
     bool WaitForSlotPresentReady(uint32_t slot, const std::atomic<bool>* cancel = nullptr);
+    bool CompositePointerOverlay(
+        uint32_t slot,
+        float u,
+        float v,
+        const std::atomic<bool>* cancel = nullptr);
 
     [[nodiscard]] ID3D12Resource* GetOutputTexture(uint32_t slot) const noexcept;
     [[nodiscard]] ID3D12Resource* GetPresentTexture(uint32_t slot) const noexcept;
@@ -61,6 +66,7 @@ public:
 private:
     bool EnsureDirectCopyContext();
     bool EnsureUploadBuffer();
+    bool EnsureReadbackBuffer();
     bool WaitForGpu(uint64_t value, const std::atomic<bool>* cancel);
     void ScaleCpuBGRAToUpload(
         const uint8_t* src,
@@ -88,6 +94,9 @@ private:
     void* upload_mapped_ = nullptr;
     uint32_t upload_row_pitch_ = 0;
     uint64_t upload_size_ = 0;
+    Microsoft::WRL::ComPtr<ID3D12Resource> readback_buffer_;
+    uint32_t readback_row_pitch_ = 0;
+    uint64_t readback_size_ = 0;
 };
 
 }  // namespace vro
