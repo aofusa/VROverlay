@@ -51,11 +51,11 @@ int test_overlay_input() {
         "attach slider mode");
 
     failed += expect(
-        vro::OverlayInputHandler::DesktopGrabBeginEligible(true, 0.50f, false),
-        "grab begin with firm grip");
+        vro::OverlayInputHandler::DesktopGrabBeginEligible(true, 0.05f, false),
+        "grab begin with light grip");
     failed += expect(
-        !vro::OverlayInputHandler::DesktopGrabBeginEligible(true, 0.30f, false),
-        "grab begin blocked below firm grip");
+        !vro::OverlayInputHandler::DesktopGrabBeginEligible(true, 0.02f, false),
+        "grab begin blocked below light grip");
     failed += expect(
         !vro::OverlayInputHandler::DesktopGrabBeginEligible(true, 0.50f, true),
         "grab begin blocked while trigger held");

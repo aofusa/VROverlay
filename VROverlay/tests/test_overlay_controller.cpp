@@ -125,16 +125,16 @@ int test_overlay_controller() {
         "legacy hand attach z normalized");
 
     failed += expect(
-        vro::OverlayInputHandler::GripEngaged(0.25f, false),
-        "grip press threshold");
+        vro::OverlayInputHandler::GripEngaged(0.05f, false),
+        "grip light press threshold");
     failed += expect(
-        !vro::OverlayInputHandler::GripEngaged(0.10f, false),
+        !vro::OverlayInputHandler::GripEngaged(0.02f, false),
         "grip below press threshold");
     failed += expect(
-        vro::OverlayInputHandler::GripEngaged(0.12f, true),
+        vro::OverlayInputHandler::GripEngaged(0.03f, true),
         "grip hysteresis hold");
     failed += expect(
-        !vro::OverlayInputHandler::GripEngaged(0.05f, true),
+        !vro::OverlayInputHandler::GripEngaged(0.01f, true),
         "grip release threshold");
 
     controller.MutableState(0).attach = vro::HandAttachMode::RightPalm;
