@@ -140,7 +140,8 @@ void ProcessHudInput(
     bool& left_grip_was_pressed,
     bool left_pointer_valid,
     bool right_pointer_valid,
-    uint32_t& desktop_interaction_owner) {
+    uint32_t& desktop_interaction_owner,
+    bool passive_mouse_follow) {
     auto& config = sync_ctx.config;
     const uint32_t left = vr.LeftControllerIndex();
     const uint32_t right = vr.RightControllerIndex();
@@ -206,7 +207,8 @@ void ProcessHudInput(
             skip_left_grab_begin,
             left_pointer_valid,
             right_pointer_valid,
-            desktop_interaction_owner);
+            desktop_interaction_owner,
+            passive_mouse_follow);
         switch (grab_update.action) {
             case vro::DesktopGrabAction::Begin: {
                 vr::HmdMatrix34_t overlay_world{};
@@ -334,6 +336,9 @@ void OpenVRThreadProc(
                 }
             }
 
+            const bool passive_mouse_follow =
+                desktop_mouse.IsTracking() && !desktop_mouse.IsMouseDown();
+
             ProcessHudInput(
                 vr,
                 controller,
@@ -345,7 +350,8 @@ void OpenVRThreadProc(
                 left_grip_was_pressed,
                 left_desktop_pointer_valid,
                 right_desktop_pointer_valid,
-                desktop_interaction_owner);
+                desktop_interaction_owner,
+                passive_mouse_follow);
 
             if (desktop_index < controller.Count()) {
 
@@ -421,21 +427,32 @@ void OpenVRThreadProc(
                         float pointer_v,
                         float cached_u,
                         float cached_v) -> bool {
-                        if (!vro::OverlayInputHandler::DesktopInteractionAllows(
-                                device, desktop_interaction_owner)) {
-                            return false;
-                        }
-
                         vro::ControllerInputSample sample{};
                         if (!input.PollController(device, sample)) {
                             return false;
                         }
 
-                        if (desktop_interaction_owner == vr::k_unTrackedDeviceIndexInvalid &&
-                            sample.trigger_pressed &&
-                            pointer_valid) {
+                        if (desktop_interaction_owner != vr::k_unTrackedDeviceIndexInvalid &&
+                            desktop_interaction_owner != device) {
+                            if (!passive_mouse_follow ||
+                                !sample.trigger_pressed ||
+                                !pointer_valid) {
+                                return false;
+                            }
+                            desktop_mouse.ResetPointer();
+                            desktop_interaction_owner = device;
+                        } else if (!vro::OverlayInputHandler::DesktopInteractionAllows(
+                                       device,
+                                       desktop_interaction_owner,
+                                       passive_mouse_follow)) {
+                            return false;
+                        } else if (desktop_interaction_owner ==
+                                       vr::k_unTrackedDeviceIndexInvalid &&
+                                   sample.trigger_pressed &&
+                                   pointer_valid) {
                             desktop_interaction_owner = device;
                         }
+
                         if (desktop_interaction_owner != device) {
                             return false;
                         }

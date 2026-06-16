@@ -289,8 +289,12 @@ bool OverlayInputHandler::DesktopGrabBeginEligible(
 
 bool OverlayInputHandler::DesktopInteractionAllows(
     uint32_t device,
-    uint32_t owner_device) noexcept {
-    return owner_device == vr::k_unTrackedDeviceIndexInvalid || owner_device == device;
+    uint32_t owner_device,
+    bool passive_mouse_follow) noexcept {
+    if (owner_device == vr::k_unTrackedDeviceIndexInvalid || owner_device == device) {
+        return true;
+    }
+    return passive_mouse_follow;
 }
 
 int OverlayInputHandler::AxisIndexFromTypes(
@@ -684,7 +688,8 @@ DesktopGrabUpdate OverlayInputHandler::UpdateDesktopGrab(
     bool skip_left_grab_begin,
     bool left_pointer_valid,
     bool right_pointer_valid,
-    uint32_t interaction_owner_device) noexcept {
+    uint32_t interaction_owner_device,
+    bool passive_mouse_follow) noexcept {
     DesktopGrabUpdate update{};
     if (overlay_index >= controller.Count()) {
         return update;
@@ -790,7 +795,8 @@ DesktopGrabUpdate OverlayInputHandler::UpdateDesktopGrab(
         const bool right_edge =
             right_ok &&
             right_pointer_valid &&
-            DesktopInteractionAllows(right_device, interaction_owner_device) &&
+            DesktopInteractionAllows(
+                right_device, interaction_owner_device, passive_mouse_follow) &&
             DesktopGrabBeginEligible(
                 right_grip_engaged && !right_grip_was_pressed_,
                 right_sample.grip_value,
@@ -800,7 +806,8 @@ DesktopGrabUpdate OverlayInputHandler::UpdateDesktopGrab(
             left_ok &&
             !skip_left_grab_begin &&
             left_pointer_valid &&
-            DesktopInteractionAllows(left_device, interaction_owner_device) &&
+            DesktopInteractionAllows(
+                left_device, interaction_owner_device, passive_mouse_follow) &&
             DesktopGrabBeginEligible(
                 left_grip_engaged && !left_grip_was_pressed_,
                 left_sample.grip_value,

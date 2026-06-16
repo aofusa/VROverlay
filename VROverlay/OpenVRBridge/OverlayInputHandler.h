@@ -90,7 +90,8 @@ public:
         bool skip_left_grab_begin,
         bool left_pointer_valid,
         bool right_pointer_valid,
-        uint32_t interaction_owner_device) noexcept;
+        uint32_t interaction_owner_device,
+        bool passive_mouse_follow) noexcept;
 
     [[nodiscard]] static bool GripEngaged(float grip_value, bool was_engaged) noexcept;
     [[nodiscard]] static bool DesktopGrabBeginEligible(
@@ -100,7 +101,8 @@ public:
         float trigger_value) noexcept;
     [[nodiscard]] static bool DesktopInteractionAllows(
         uint32_t device,
-        uint32_t owner_device) noexcept;
+        uint32_t owner_device,
+        bool passive_mouse_follow) noexcept;
     [[nodiscard]] static int AxisIndexFromTypes(
         const std::array<int32_t, vr::k_unControllerStateAxisCount>& axis_types,
         vr::EVRControllerAxisType axis_type) noexcept;

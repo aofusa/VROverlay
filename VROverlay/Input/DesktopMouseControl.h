@@ -10,6 +10,7 @@ public:
     void UpdatePointer(float u, float v, bool trigger_pressed) noexcept;
     void ResetPointer() noexcept;
     [[nodiscard]] bool IsTracking() const noexcept { return tracking_; }
+    [[nodiscard]] bool IsMouseDown() const noexcept { return mouse_down_; }
 
 private:
     void MoveToNormalized(float u, float v) noexcept;
