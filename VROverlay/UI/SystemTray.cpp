@@ -109,14 +109,14 @@ void SystemTray::ShowContextMenu() {
     POINT pt{};
     GetCursorPos(&pt);
     SetForegroundWindow(hwnd_);
-    const UINT flags = TPM_RIGHTALIGN | TPM_BOTTOMALIGN | TPM_RIGHTBUTTON | TPM_NONOTIFY | TPM_RETURNCMD;
+    const UINT flags = TPM_RIGHTALIGN | TPM_BOTTOMALIGN | TPM_RIGHTBUTTON | TPM_RETURNCMD;
     const UINT cmd = TrackPopupMenuEx(menu, flags, pt.x, pt.y, hwnd_, nullptr);
     DestroyMenu(menu);
-    PostMessageW(hwnd_, WM_NULL, 0, 0);
 
-    if (cmd != 0 && menu_callback_) {
-        menu_callback_(cmd);
+    if (cmd != 0) {
+        PostMessageW(hwnd_, WM_COMMAND, MAKEWPARAM(cmd, 0), 0);
     }
+    PostMessageW(hwnd_, WM_NULL, 0, 0);
 }
 
 }  // namespace vro

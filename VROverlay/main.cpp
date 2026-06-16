@@ -91,16 +91,7 @@ struct SyncOverlayContext {
     vro::CaptureRouter& router;
     vro::VROverlayManager& vr;
     vro::AppConfig& config;
-    vro::ConfigManager& config_mgr;
-    std::wstring config_path;
 };
-
-void PersistAppConfig(vro::ConfigManager& config_mgr, const std::wstring& config_path) {
-    vro::ConfigManager::EnsureUserConfigDirectory();
-    if (!config_mgr.Save(config_path)) {
-        vro::log::WarnW(L"Failed to save config: %s", config_path.c_str());
-    }
-}
 
 void LogOverlayConfig(const vro::AppConfig& config) {
     vro::log::Info("Configured overlays: %zu", config.overlays.size());
@@ -123,8 +114,7 @@ void LogOverlayConfig(const vro::AppConfig& config) {
 void SyncOverlayRuntime(
     size_t index,
     vro::OverlayController& controller,
-    SyncOverlayContext& ctx,
-    bool persist_to_disk) {
+    SyncOverlayContext& ctx) {
     if (index >= controller.Count()) {
         return;
     }
@@ -132,14 +122,8 @@ void SyncOverlayRuntime(
     ctx.router.SetOpacity(index, state.opacity);
     ctx.vr.SetOverlayOpacity(index, state.opacity);
     ctx.vr.SetOverlayVisible(index, state.visible);
-    if (index < ctx.config.overlays.size()) {
-        controller.SyncToConfig(index, ctx.config.overlays[index]);
-    }
     if (ctx.vr.IsAvailable()) {
         ctx.vr.UpdateTrackingTransforms(controller);
-    }
-    if (persist_to_disk) {
-        PersistAppConfig(ctx.config_mgr, ctx.config_path);
     }
 }
 
@@ -192,12 +176,11 @@ void ProcessHudInput(
             hud_model.selected_overlay,
             config.wrist_hud.enabled);
         if (result.overlay_dirty) {
-            SyncOverlayRuntime(hud_model.selected_overlay, controller, sync_ctx, true);
+            SyncOverlayRuntime(hud_model.selected_overlay, controller, sync_ctx);
         }
         if (result.hud_enabled_changed) {
             config.wrist_hud.enabled = result.hud_enabled;
             vr.SetWristHudVisible(config.wrist_hud.enabled);
-            PersistAppConfig(sync_ctx.config_mgr, sync_ctx.config_path);
         }
         hud_visual = hud_interaction.Visual();
     } else {
@@ -226,11 +209,11 @@ void ProcessHudInput(
                     vr.ApplyGrabTransform(overlay_index, controller.State(overlay_index));
                 }
                 if (grab_update.width_dirty) {
-                    SyncOverlayRuntime(overlay_index, controller, sync_ctx, false);
+                    SyncOverlayRuntime(overlay_index, controller, sync_ctx);
                 }
                 break;
             case vro::DesktopGrabAction::Ended:
-                SyncOverlayRuntime(overlay_index, controller, sync_ctx, true);
+                SyncOverlayRuntime(overlay_index, controller, sync_ctx);
                 break;
             case vro::DesktopGrabAction::None:
                 break;
@@ -401,12 +384,7 @@ int RunVROverlay(HINSTANCE instance) {
 
     vro::ConfigManager config_mgr;
     config_mgr.SetDefaults();
-    const std::wstring config_path = vro::ConfigManager::ResolveUserConfigPath();
-    if (config_mgr.Load(config_path)) {
-        vro::log::InfoW(L"Loaded config from %s", config_path.c_str());
-    } else {
-        vro::log::InfoW(L"No config at %s, using defaults", config_path.c_str());
-    }
+    vro::log::Info("Using default configuration (settings are not persisted)");
     auto& config = config_mgr.Mutable();
     LogOverlayConfig(config);
 
@@ -442,14 +420,14 @@ int RunVROverlay(HINSTANCE instance) {
     vro::WristHudModel hud_model;
 
     vro::VROverlayManager vr(device);
-    SyncOverlayContext sync_ctx{router, vr, config, config_mgr, config_path};
+    SyncOverlayContext sync_ctx{router, vr, config};
     const bool vr_ok = vr.Initialize();
     if (vr_ok) {
         vr.CreateOverlays(config.overlays);
         vr.CreateWristHud(config.wrist_hud);
         vr.UpdateTrackingTransforms(overlay_controller);
         for (size_t i = 0; i < overlay_controller.Count(); ++i) {
-            SyncOverlayRuntime(i, overlay_controller, sync_ctx, false);
+            SyncOverlayRuntime(i, overlay_controller, sync_ctx);
         }
         vr.StartEventThread();
         vro::log::Info("VR overlays created");
@@ -498,39 +476,37 @@ int RunVROverlay(HINSTANCE instance) {
             if (vr_ok) {
                 vr.SetWristHudVisible(config.wrist_hud.enabled);
             }
-            PersistAppConfig(config_mgr, config_path);
         } else if (cmd == vro::SystemTray::CMD_TOGGLE_DESKTOP) {
             overlay_controller.ToggleVisible(0);
             if (vr_ok) {
-                SyncOverlayRuntime(0, overlay_controller, sync_ctx, true);
+                SyncOverlayRuntime(0, overlay_controller, sync_ctx);
             }
         } else if (cmd == vro::SystemTray::CMD_CYCLE_ATTACH) {
             overlay_controller.CycleAttachMode(0);
             if (vr_ok) {
-                SyncOverlayRuntime(0, overlay_controller, sync_ctx, true);
+                SyncOverlayRuntime(0, overlay_controller, sync_ctx);
             }
         } else if (cmd == vro::SystemTray::CMD_OPACITY_UP) {
             overlay_controller.AdjustOpacity(0, 0.05f);
             if (vr_ok) {
-                SyncOverlayRuntime(0, overlay_controller, sync_ctx, true);
+                SyncOverlayRuntime(0, overlay_controller, sync_ctx);
             }
         } else if (cmd == vro::SystemTray::CMD_OPACITY_DOWN) {
             overlay_controller.AdjustOpacity(0, -0.05f);
             if (vr_ok) {
-                SyncOverlayRuntime(0, overlay_controller, sync_ctx, true);
+                SyncOverlayRuntime(0, overlay_controller, sync_ctx);
             }
         }
     });
 
-    while (g_running.load() && tray.ProcessMessages()) {
+    while (g_running.load()) {
+        if (!tray.ProcessMessages()) {
+            break;
+        }
         Sleep(16);
     }
 
     g_running = false;
-    for (size_t i = 0; i < overlay_controller.Count(); ++i) {
-        overlay_controller.SyncToConfig(i, config.overlays[i]);
-    }
-    PersistAppConfig(config_mgr, config_path);
     router.Stop();
     if (vr_ok) {
         vr.StopEventThread();
