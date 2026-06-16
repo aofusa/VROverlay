@@ -26,6 +26,7 @@ HudInteractionResult HudPointerInteraction::Update(
         hover_ = HitTestHudParameter(model, pointer.u, pointer.v);
     } else {
         hover_ = HudParameter::None;
+        pointer_ = {};
     }
 
     if (trigger_pressed && !trigger_was_pressed_) {

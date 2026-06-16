@@ -93,30 +93,25 @@ bool ResolveOverlayWorld(
     const std::array<vr::TrackedDevicePose_t, vr::k_unMaxTrackedDeviceCount>& poses,
     vr::HmdMatrix34_t& out_world) noexcept {
     vr::VROverlayTransformType transform_type = vr::VROverlayTransform_Invalid;
-    if (overlay->GetOverlayTransformType(overlay_handle, &transform_type) != vr::VROverlayError_None) {
-        return false;
-    }
+    const bool has_transform_type =
+        overlay->GetOverlayTransformType(overlay_handle, &transform_type) == vr::VROverlayError_None;
 
-    if (transform_type == vr::VROverlayTransform_Absolute) {
+    if (has_transform_type && transform_type == vr::VROverlayTransform_Absolute) {
         vr::ETrackingUniverseOrigin origin = vr::TrackingUniverseStanding;
         return overlay->GetOverlayTransformAbsolute(overlay_handle, &origin, &out_world) ==
                vr::VROverlayError_None;
     }
 
-    if (transform_type == vr::VROverlayTransform_TrackedDeviceRelative) {
-        vr::TrackedDeviceIndex_t tracked_device = vr::k_unTrackedDeviceIndexInvalid;
-        vr::HmdMatrix34_t device_to_overlay{};
-        if (overlay->GetOverlayTransformTrackedDeviceRelative(
-                overlay_handle, &tracked_device, &device_to_overlay) != vr::VROverlayError_None ||
-            tracked_device == vr::k_unTrackedDeviceIndexInvalid ||
-            !poses[tracked_device].bPoseIsValid) {
-            return false;
-        }
-        out_world = Multiply34(poses[tracked_device].mDeviceToAbsoluteTracking, device_to_overlay);
-        return true;
+    vr::TrackedDeviceIndex_t tracked_device = vr::k_unTrackedDeviceIndexInvalid;
+    vr::HmdMatrix34_t device_to_overlay{};
+    if (overlay->GetOverlayTransformTrackedDeviceRelative(
+            overlay_handle, &tracked_device, &device_to_overlay) != vr::VROverlayError_None ||
+        tracked_device == vr::k_unTrackedDeviceIndexInvalid ||
+        !poses[tracked_device].bPoseIsValid) {
+        return false;
     }
-
-    return false;
+    out_world = Multiply34(poses[tracked_device].mDeviceToAbsoluteTracking, device_to_overlay);
+    return true;
 }
 
 bool TryManualRaycast(
@@ -169,6 +164,39 @@ bool TryManualRaycast(
     return true;
 }
 
+bool TryManualHudRaycast(
+    vr::IVROverlay* overlay,
+    vr::VROverlayHandle_t wrist_handle,
+    const vr::TrackedDevicePose_t& ray_pose,
+    const vr::TrackedDevicePose_t& attach_pose,
+    HudPointerSample& out) noexcept {
+    vr::TrackedDeviceIndex_t tracked_device = vr::k_unTrackedDeviceIndexInvalid;
+    vr::HmdMatrix34_t device_to_overlay{};
+    if (overlay->GetOverlayTransformTrackedDeviceRelative(
+            wrist_handle, &tracked_device, &device_to_overlay) != vr::VROverlayError_None) {
+        return false;
+    }
+
+    const vr::HmdMatrix34_t overlay_world =
+        Multiply34(attach_pose.mDeviceToAbsoluteTracking, device_to_overlay);
+    return TryManualRaycast(
+        overlay, wrist_handle, ray_pose, kWristHudTextureAspect, overlay_world, out);
+}
+
+bool RaycastHudFromPose(
+    vr::IVROverlay* overlay,
+    vr::VROverlayHandle_t wrist_handle,
+    const vr::TrackedDevicePose_t& ray_pose,
+    const vr::TrackedDevicePose_t& attach_pose,
+    HudPointerSample& out) noexcept {
+    if (TryOpenVrRaycast(overlay, wrist_handle, ray_pose, out) ||
+        TryManualHudRaycast(overlay, wrist_handle, ray_pose, attach_pose, out)) {
+        out.v = 1.0f - out.v;
+        return true;
+    }
+    return false;
+}
+
 bool RaycastFromPose(
     vr::IVROverlay* overlay,
     vr::VROverlayHandle_t overlay_handle,
@@ -176,9 +204,14 @@ bool RaycastFromPose(
     float overlay_aspect,
     const std::array<vr::TrackedDevicePose_t, vr::k_unMaxTrackedDeviceCount>& poses,
     HudPointerSample& out) noexcept {
-    if (TryOpenVrRaycast(overlay, overlay_handle, ray_pose, out)) {
-        out.v = 1.0f - out.v;
-        return true;
+    HudPointerSample openvr_sample{};
+    if (TryOpenVrRaycast(overlay, overlay_handle, ray_pose, openvr_sample)) {
+        openvr_sample.v = 1.0f - openvr_sample.v;
+        if (openvr_sample.u >= -0.05f && openvr_sample.u <= 1.05f && openvr_sample.v >= -0.05f &&
+            openvr_sample.v <= 1.05f) {
+            out = openvr_sample;
+            return true;
+        }
     }
 
     vr::HmdMatrix34_t overlay_world{};
@@ -306,8 +339,40 @@ bool OverlayInputHandler::RaycastHudPointerBest(
     uint32_t right_device,
     HudPointerSample& out,
     uint32_t& out_device) const noexcept {
-    return RaycastOverlayPointerBest(
-        wrist_handle, kWristHudTextureAspect, left_device, right_device, out, out_device);
+    out = {};
+    out_device = vr::k_unTrackedDeviceIndexInvalid;
+    if (!vr::VROverlay() || wrist_handle == vr::k_ulOverlayHandleInvalid) {
+        return false;
+    }
+
+    std::array<vr::TrackedDevicePose_t, vr::k_unMaxTrackedDeviceCount> poses{};
+    vr::VRSystem()->GetDeviceToAbsoluteTrackingPose(
+        vr::TrackingUniverseStanding, 0.0f, poses.data(), vr::k_unMaxTrackedDeviceCount);
+
+    vr::TrackedDeviceIndex_t attach_device = vr::k_unTrackedDeviceIndexInvalid;
+    vr::HmdMatrix34_t ignored_transform{};
+    vr::VROverlay()->GetOverlayTransformTrackedDeviceRelative(
+        wrist_handle, &attach_device, &ignored_transform);
+    if (attach_device == vr::k_unTrackedDeviceIndexInvalid ||
+        !poses[attach_device].bPoseIsValid) {
+        return false;
+    }
+    const auto& attach_pose = poses[attach_device];
+
+    const uint32_t candidates[2] = {right_device, left_device};
+    auto* overlay = vr::VROverlay();
+    for (const uint32_t device : candidates) {
+        if (device == vr::k_unTrackedDeviceIndexInvalid || !poses[device].bPoseIsValid) {
+            continue;
+        }
+        HudPointerSample sample{};
+        if (RaycastHudFromPose(overlay, wrist_handle, poses[device], attach_pose, sample)) {
+            out = sample;
+            out_device = device;
+            return true;
+        }
+    }
+    return false;
 }
 
 DesktopGrabUpdate OverlayInputHandler::UpdateDesktopGrab(
