@@ -177,22 +177,16 @@ void CaptureRouter::RenderThreadProc() {
             if (o.dxgi) {
                 if (captured.gpu_frame && captured.texture) {
                     BridgeAccessGuard bridge{};
-                    if (!o.dxgi->BeginFrame()) {
-                        o.dxgi->DiscardPendingFrame();
+                    if (!o.dxgi->BeginFrame(&running_)) {
+                        o.dxgi->DiscardPendingFrame(&running_);
                         pool_.ReleaseSlot(slot.slot);
                         continue;
                     }
                     bridge.dxgi = o.dxgi.get();
                     bridge.active = true;
 
-                    if (!o.dxgi->CopyToLocalScratch(device_)) {
-                        pool_.ReleaseSlot(slot.slot);
-                        continue;
-                    }
-                    bridge.Release();
-
                     if (!transparency_.Process(
-                            o.dxgi->LocalScratch(),
+                            captured.texture.Get(),
                             slot.texture.Get(),
                             o.opacity,
                             captured.width,
@@ -200,6 +194,7 @@ void CaptureRouter::RenderThreadProc() {
                         pool_.ReleaseSlot(slot.slot);
                         continue;
                     }
+                    bridge.Release();
                     uploaded = pool_.FinalizeSlotForPresent(slot.slot);
                 } else {
                     uploaded = o.dxgi->UploadScaledToPresent(
@@ -212,8 +207,8 @@ void CaptureRouter::RenderThreadProc() {
                 }
             } else if (o.wgc) {
                 BridgeAccessGuard bridge{};
-                if (!o.wgc->BeginFrame()) {
-                    o.wgc->DiscardPendingFrame();
+                if (!o.wgc->BeginFrame(&running_)) {
+                    o.wgc->DiscardPendingFrame(&running_);
                     pool_.ReleaseSlot(slot.slot);
                     continue;
                 }

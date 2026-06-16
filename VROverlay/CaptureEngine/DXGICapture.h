@@ -37,10 +37,10 @@ public:
     bool Start(uint32_t monitor_index);
     void Stop();
 
-    bool BeginFrame();
+    bool BeginFrame(const std::atomic<bool>* cancel = nullptr);
     void FinishFrame();
-    void DiscardPendingFrame();
-    bool CopyToLocalScratch(D3D12Device& device);
+    void DiscardPendingFrame(const std::atomic<bool>* cancel = nullptr);
+    bool CopyToLocalScratch(D3D12Device& device, const std::atomic<bool>* cancel = nullptr);
     [[nodiscard]] ID3D12Resource* LocalScratch() const noexcept;
 
     bool UploadScaledToPresent(

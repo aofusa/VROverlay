@@ -3,6 +3,7 @@
 #include "GPU/D3D12Device.h"
 
 #include <d3d11.h>
+#include <atomic>
 #include <cstdint>
 #include <wrl/client.h>
 
@@ -18,11 +19,11 @@ public:
         uint32_t height);
     void Shutdown();
 
-    bool CopyFrom(ID3D11Texture2D* src);
-    bool BeginD3D12Access();
+    bool CopyFrom(ID3D11Texture2D* src, const std::atomic<bool>* cancel = nullptr);
+    bool BeginD3D12Access(const std::atomic<bool>* cancel = nullptr);
     void EndD3D12Access();
-    void DiscardPendingFrame();
-    bool CopySharedToLocal(D3D12Device& device);
+    void DiscardPendingFrame(const std::atomic<bool>* cancel = nullptr);
+    bool CopySharedToLocal(D3D12Device& device, const std::atomic<bool>* cancel = nullptr);
 
     [[nodiscard]] ID3D12Resource* D3D12Texture() const noexcept { return d3d12_.Get(); }
     [[nodiscard]] ID3D12Resource* LocalScratch() const noexcept { return scratch_.Get(); }

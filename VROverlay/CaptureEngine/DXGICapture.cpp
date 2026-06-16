@@ -73,20 +73,20 @@ void DXGICapture::EnsureScaledBuffers() {
     }
 }
 
-bool DXGICapture::BeginFrame() {
-    return bridge_.BeginD3D12Access();
+bool DXGICapture::BeginFrame(const std::atomic<bool>* cancel) {
+    return bridge_.BeginD3D12Access(cancel);
 }
 
 void DXGICapture::FinishFrame() {
     bridge_.EndD3D12Access();
 }
 
-void DXGICapture::DiscardPendingFrame() {
-    bridge_.DiscardPendingFrame();
+void DXGICapture::DiscardPendingFrame(const std::atomic<bool>* cancel) {
+    bridge_.DiscardPendingFrame(cancel);
 }
 
-bool DXGICapture::CopyToLocalScratch(D3D12Device& device) {
-    return bridge_.CopySharedToLocal(device);
+bool DXGICapture::CopyToLocalScratch(D3D12Device& device, const std::atomic<bool>* cancel) {
+    return bridge_.CopySharedToLocal(device, cancel);
 }
 
 ID3D12Resource* DXGICapture::LocalScratch() const noexcept {
@@ -219,7 +219,7 @@ bool DXGICapture::CaptureFrameCpu(
 }
 
 bool DXGICapture::CaptureFrameGpu(ID3D11Texture2D* src_tex, uint64_t present_time) noexcept {
-    if (!bridge_.CopyFrom(src_tex)) {
+    if (!bridge_.CopyFrom(src_tex, &running_)) {
         return false;
     }
 

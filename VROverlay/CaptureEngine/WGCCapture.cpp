@@ -70,20 +70,20 @@ void WGCCapture::Stop() {
     frame_ring_.clear();
 }
 
-bool WGCCapture::BeginFrame() {
-    return bridge_.BeginD3D12Access();
+bool WGCCapture::BeginFrame(const std::atomic<bool>* cancel) {
+    return bridge_.BeginD3D12Access(cancel);
 }
 
 void WGCCapture::FinishFrame() {
     bridge_.EndD3D12Access();
 }
 
-void WGCCapture::DiscardPendingFrame() {
-    bridge_.DiscardPendingFrame();
+void WGCCapture::DiscardPendingFrame(const std::atomic<bool>* cancel) {
+    bridge_.DiscardPendingFrame(cancel);
 }
 
-bool WGCCapture::CopyToLocalScratch(D3D12Device& device) {
-    return bridge_.CopySharedToLocal(device);
+bool WGCCapture::CopyToLocalScratch(D3D12Device& device, const std::atomic<bool>* cancel) {
+    return bridge_.CopySharedToLocal(device, cancel);
 }
 
 ID3D12Resource* WGCCapture::LocalScratch() const noexcept {
@@ -178,7 +178,7 @@ void WGCCapture::CaptureThreadProc(std::wstring window_title) {
             continue;
         }
 
-        if (bridge_.CopyFrom(d3d11_tex.Get())) {
+        if (bridge_.CopyFrom(d3d11_tex.Get(), &running_)) {
             CapturedFrame cf{
                 .texture = bridge_.D3D12Texture(),
                 .present_time = 0,

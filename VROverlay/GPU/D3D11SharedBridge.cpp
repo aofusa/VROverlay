@@ -6,6 +6,53 @@
 namespace vro {
 namespace {
 
+constexpr DWORD kKeyedMutexWaitMs = 50;
+
+bool AcquireKeyedMutex(
+    IDXGIKeyedMutex* mutex,
+    UINT64 key,
+    const std::atomic<bool>* cancel) {
+    for (;;) {
+        if (cancel && !cancel->load(std::memory_order_relaxed)) {
+            return false;
+        }
+        const HRESULT hr = mutex->AcquireSync(key, kKeyedMutexWaitMs);
+        if (SUCCEEDED(hr)) {
+            return true;
+        }
+        if (hr == static_cast<HRESULT>(WAIT_TIMEOUT)) {
+            continue;
+        }
+        log::Warn("D3D11SharedBridge: AcquireSync(%llu) failed (0x%08lX)", key, hr);
+        return false;
+    }
+}
+
+bool WaitForFenceValue(
+    ID3D12Fence* fence,
+    uint64_t value,
+    HANDLE event,
+    const std::atomic<bool>* cancel) {
+    if (!fence || fence->GetCompletedValue() >= value) {
+        return true;
+    }
+    if (!fence->SetEventOnCompletion(value, event)) {
+        return false;
+    }
+    for (;;) {
+        if (cancel && !cancel->load(std::memory_order_relaxed)) {
+            return false;
+        }
+        const DWORD wait = WaitForSingleObject(event, kKeyedMutexWaitMs);
+        if (wait == WAIT_OBJECT_0) {
+            return true;
+        }
+        if (wait != WAIT_TIMEOUT) {
+            return false;
+        }
+    }
+}
+
 void Transition(
     ID3D12GraphicsCommandList* cmd,
     ID3D12Resource* res,
@@ -165,48 +212,33 @@ bool D3D11SharedBridge::EnsureDirectCopyContext(D3D12Device& device) {
     return direct_event_ != nullptr;
 }
 
-bool D3D11SharedBridge::CopyFrom(ID3D11Texture2D* src) {
+bool D3D11SharedBridge::CopyFrom(ID3D11Texture2D* src, const std::atomic<bool>* cancel) {
     if (!src || !d3d11_ || !d3d11_ctx_ || !mutex_ || !d3d12_) {
         return false;
     }
 
-    const HRESULT acquire = mutex_->AcquireSync(0, INFINITE);
-    if (FAILED(acquire)) {
-        static bool logged = false;
-        if (!logged) {
-            log::Warn("D3D11SharedBridge: AcquireSync(0) failed (0x%08lX)", acquire);
-            logged = true;
-        }
+    if (!AcquireKeyedMutex(mutex_.Get(), 0, cancel)) {
         return false;
     }
 
     d3d11_ctx_->CopyResource(d3d11_.Get(), src);
+    d3d11_ctx_->Flush();
 
     const HRESULT release = mutex_->ReleaseSync(1);
     if (FAILED(release)) {
-        static bool logged = false;
-        if (!logged) {
-            log::Warn("D3D11SharedBridge: ReleaseSync(1) failed (0x%08lX)", release);
-            logged = true;
-        }
+        log::Warn("D3D11SharedBridge: ReleaseSync(1) failed (0x%08lX)", release);
         return false;
     }
 
     return true;
 }
 
-bool D3D11SharedBridge::BeginD3D12Access() {
+bool D3D11SharedBridge::BeginD3D12Access(const std::atomic<bool>* cancel) {
     if (!mutex_ || d3d12_acquired_) {
         return false;
     }
 
-    const HRESULT acquire = mutex_->AcquireSync(1, INFINITE);
-    if (FAILED(acquire)) {
-        static bool logged = false;
-        if (!logged) {
-            log::Warn("D3D11SharedBridge: AcquireSync(1) failed (0x%08lX)", acquire);
-            logged = true;
-        }
+    if (!AcquireKeyedMutex(mutex_.Get(), 1, cancel)) {
         return false;
     }
 
@@ -218,11 +250,14 @@ void D3D11SharedBridge::EndD3D12Access() {
     if (!d3d12_acquired_ || !mutex_) {
         return;
     }
-    mutex_->ReleaseSync(0);
+    const HRESULT release = mutex_->ReleaseSync(0);
+    if (FAILED(release)) {
+        log::Warn("D3D11SharedBridge: ReleaseSync(0) failed (0x%08lX)", release);
+    }
     d3d12_acquired_ = false;
 }
 
-void D3D11SharedBridge::DiscardPendingFrame() {
+void D3D11SharedBridge::DiscardPendingFrame(const std::atomic<bool>* cancel) {
     if (d3d12_acquired_) {
         EndD3D12Access();
         return;
@@ -230,14 +265,13 @@ void D3D11SharedBridge::DiscardPendingFrame() {
     if (!mutex_) {
         return;
     }
-    const HRESULT acquire = mutex_->AcquireSync(1, INFINITE);
-    if (FAILED(acquire)) {
+    if (!AcquireKeyedMutex(mutex_.Get(), 1, cancel)) {
         return;
     }
     mutex_->ReleaseSync(0);
 }
 
-bool D3D11SharedBridge::CopySharedToLocal(D3D12Device& device) {
+bool D3D11SharedBridge::CopySharedToLocal(D3D12Device& device, const std::atomic<bool>* cancel) {
     if (!d3d12_acquired_ || !d3d12_ || !scratch_ || width_ == 0 || height_ == 0) {
         return false;
     }
@@ -266,11 +300,7 @@ bool D3D11SharedBridge::CopySharedToLocal(D3D12Device& device) {
 
     ++direct_fence_value_;
     device.DirectQueue()->Signal(direct_fence_.Get(), direct_fence_value_);
-    if (direct_fence_->GetCompletedValue() < direct_fence_value_) {
-        direct_fence_->SetEventOnCompletion(direct_fence_value_, direct_event_);
-        WaitForSingleObject(direct_event_, INFINITE);
-    }
-    return true;
+    return WaitForFenceValue(direct_fence_.Get(), direct_fence_value_, direct_event_, cancel);
 }
 
 }  // namespace vro
