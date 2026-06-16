@@ -2,6 +2,7 @@
 #include "GPU/WristHudFont.h"
 
 #include <algorithm>
+#include <cwchar>
 #include <cstring>
 
 namespace vro {
@@ -133,7 +134,7 @@ bool WristHUDRenderer::CreateFontAtlas() {
 }
 
 void WristHUDRenderer::DrawGlyph(
-    wchar_t ch, uint32_t x, uint32_t y, uint32_t* pixels, uint32_t stride) {
+    wchar_t ch, uint32_t x, uint32_t y, uint32_t* pixels, uint32_t stride) const noexcept {
     static const uint8_t digit_patterns[10][7] = {
         {0x3E, 0x51, 0x49, 0x45, 0x3E, 0, 0},
         {0x00, 0x42, 0x7F, 0x40, 0x00, 0, 0},
@@ -298,6 +299,12 @@ void WristHUDRenderer::DrawPointerOverlay(
         return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * static_cast<float>(height_ - 1));
     };
 
+    const uint32_t px = uv_to_x(pointer.pointer_u);
+    const uint32_t py = uv_to_y(pointer.pointer_v);
+
+    DrawFilledRect(pixels, 0, py, width_, py + 1, 0x30FFFFFF);
+    DrawFilledRect(pixels, px, 0, px + 1, height_, 0x30FFFFFF);
+
     const HudParameter highlight =
         pointer.active != HudParameter::None ? pointer.active : pointer.hover;
     if (highlight != HudParameter::None) {
@@ -309,22 +316,48 @@ void WristHUDRenderer::DrawPointerOverlay(
             const uint32_t x1 = uv_to_x(row.x1);
             const uint32_t y0 = uv_to_y(row.y0);
             const uint32_t y1 = uv_to_y(row.y1);
-            DrawFilledRect(pixels, x0, y0, x1, y1, 0x4040A0FF);
+            DrawFilledRect(pixels, x0, y0, x1, y1, 0x6040A0FF);
 
             const uint32_t slider_x = uv_to_x(std::clamp(pointer.slider_u, row.x0, row.x1));
-            DrawFilledRect(pixels, x0, y0, slider_x, y1, 0x6030FF60);
+            DrawFilledRect(pixels, x0, y0, slider_x, y1, 0x8030FF60);
 
             const uint32_t mid_y = (y0 + y1) / 2;
-            DrawFilledRect(pixels, x0, mid_y, uv_to_x(pointer.pointer_u), mid_y + 1, 0xC0FFFFFF);
+            DrawFilledRect(pixels, x0, mid_y, slider_x, mid_y + 2, 0xC0FFFFFF);
             break;
         }
     }
 
-    const uint32_t px = uv_to_x(pointer.pointer_u);
-    const uint32_t py = uv_to_y(pointer.pointer_v);
-    DrawFilledRect(pixels, px - 2, py - 2, px + 3, py + 3, 0xFFFFFFFF);
-    DrawFilledRect(pixels, px - 6, py, px + 7, py + 1, 0xE0FFFFFF);
-    DrawFilledRect(pixels, px, py - 6, px + 1, py + 7, 0xE0FFFFFF);
+    constexpr uint32_t kRingRadius = 10;
+    for (int dy = -static_cast<int>(kRingRadius); dy <= static_cast<int>(kRingRadius); ++dy) {
+        for (int dx = -static_cast<int>(kRingRadius); dx <= static_cast<int>(kRingRadius); ++dx) {
+            const int dist_sq = dx * dx + dy * dy;
+            if (dist_sq < static_cast<int>((kRingRadius - 2) * (kRingRadius - 2)) ||
+                dist_sq > static_cast<int>(kRingRadius * kRingRadius)) {
+                continue;
+            }
+            const int x = static_cast<int>(px) + dx;
+            const int y = static_cast<int>(py) + dy;
+            if (x < 0 || y < 0 || x >= static_cast<int>(width_) || y >= static_cast<int>(height_)) {
+                continue;
+            }
+            pixels[static_cast<uint32_t>(y) * width_ + static_cast<uint32_t>(x)] = 0xFFFFCC00;
+        }
+    }
+
+    DrawFilledRect(pixels, px - 3, py - 3, px + 4, py + 4, 0xFFFFFFFF);
+    DrawFilledRect(pixels, px - 12, py, px + 13, py + 2, 0xF0FFFFFF);
+    DrawFilledRect(pixels, px, py - 12, px + 2, py + 13, 0xF0FFFFFF);
+
+    wchar_t label[24]{};
+    const int u_pct = static_cast<int>(std::clamp(pointer.pointer_u, 0.0f, 1.0f) * 100.0f + 0.5f);
+    const int v_pct = static_cast<int>(std::clamp(pointer.pointer_v, 0.0f, 1.0f) * 100.0f + 0.5f);
+    std::swprintf(label, 24, L"PTR %02d %02d", u_pct, v_pct);
+    uint32_t tx = 8;
+    const uint32_t ty = height_ > 18 ? height_ - 18 : 0;
+    for (wchar_t ch : label) {
+        DrawGlyph(ch, tx, ty, pixels, width_);
+        tx += 8;
+    }
 }
 
 bool WristHUDRenderer::UpdateTexture(

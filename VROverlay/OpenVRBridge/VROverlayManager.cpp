@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
+#include <vector>
 
 namespace vro {
 namespace {
@@ -169,15 +171,10 @@ vr::HmdMatrix34_t VROverlayManager::MakeLeftHandPalmTransform() const {
 }
 
 vr::HmdMatrix34_t VROverlayManager::MakeRightHandPalmTransform() const {
-    vr::HmdMatrix34_t hand{};
-    hand.m[0][0] = -1.0f;
-    hand.m[1][1] = 0.0f;
-    hand.m[1][2] = 1.0f;
-    hand.m[2][1] = -1.0f;
-    hand.m[2][2] = 0.0f;
-    hand.m[0][3] = -0.05f;
-    hand.m[1][3] = -0.03f;
-    hand.m[2][3] = 0.02f;
+    vr::HmdMatrix34_t hand = MakeLeftWristTransform();
+    hand.m[0][3] = -hand.m[0][3];
+    hand.m[1][3] = -hand.m[1][3];
+    hand.m[2][3] = 0.06f;
     return hand;
 }
 
@@ -244,6 +241,10 @@ bool VROverlayManager::CreateOverlays(const std::vector<OverlayConfig>& configs)
         }
         overlay->SetOverlayWidthInMeters(ov.handle, cfg.width_meters);
         overlay->SetOverlayAlpha(ov.handle, cfg.opacity);
+        overlay->SetOverlayFlag(
+            ov.handle, vr::VROverlayFlags_IgnoreTextureAlpha, true);
+        overlay->SetOverlayFlag(
+            ov.handle, vr::VROverlayFlags_SortWithNonSceneOverlays, true);
         if (HandAttachIsWorldFixed(cfg.hand_attach)) {
             OverlayRuntimeState state{};
             state.world_x = cfg.has_custom_placement ? cfg.place_x : cfg.pos_x;
@@ -296,6 +297,7 @@ bool VROverlayManager::CreateOverlays(const std::vector<OverlayConfig>& configs)
         }
         overlays_.push_back(ov);
     }
+    SubmitPlaceholderTextures();
     return !overlays_.empty();
 }
 
@@ -320,6 +322,10 @@ bool VROverlayManager::CreateWristHud(const WristHudConfig& config) {
     }
     overlay->SetOverlayWidthInMeters(wrist_handle_, config.width_meters);
     overlay->SetOverlayAlpha(wrist_handle_, 1.0f);
+    overlay->SetOverlayFlag(
+        wrist_handle_, vr::VROverlayFlags_MakeOverlaysInteractiveIfVisible, true);
+    overlay->SetOverlayFlag(
+        wrist_handle_, vr::VROverlayFlags_SortWithNonSceneOverlays, true);
     wrist_visible_ = true;
     overlay->ShowOverlay(wrist_handle_);
     log::Info("Wrist HUD overlay created");
@@ -334,6 +340,160 @@ uint32_t VROverlayManager::ControllerForAttach(HandAttachMode mode) const {
         return right_controller_;
     }
     return vr::k_unTrackedDeviceIndexInvalid;
+}
+
+bool VROverlayManager::EnsurePlaceholderTexture() {
+    if (placeholder_ready_ && placeholder_texture_) {
+        return true;
+    }
+
+    auto* d3d = device_.Device();
+    if (!d3d) {
+        return false;
+    }
+
+    constexpr uint32_t kWidth = 64;
+    constexpr uint32_t kHeight = 36;
+    std::vector<uint32_t> pixels(static_cast<size_t>(kWidth) * kHeight, 0xFF2A4A8A);
+
+    D3D12_RESOURCE_DESC tex_desc{};
+    tex_desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    tex_desc.Width = kWidth;
+    tex_desc.Height = kHeight;
+    tex_desc.DepthOrArraySize = 1;
+    tex_desc.MipLevels = 1;
+    tex_desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    tex_desc.SampleDesc.Count = 1;
+    tex_desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+
+    D3D12_HEAP_PROPERTIES default_heap{};
+    default_heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+
+    if (FAILED(d3d->CreateCommittedResource(
+            &default_heap,
+            D3D12_HEAP_FLAG_NONE,
+            &tex_desc,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+            nullptr,
+            IID_PPV_ARGS(&placeholder_texture_)))) {
+        return false;
+    }
+
+    UINT64 upload_size = 0;
+    UINT num_rows = 0;
+    UINT64 row_size = 0;
+    d3d->GetCopyableFootprints(
+        &tex_desc, 0, 1, 0, nullptr, &num_rows, &row_size, &upload_size);
+
+    D3D12_HEAP_PROPERTIES upload_heap{};
+    upload_heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+
+    D3D12_RESOURCE_DESC upload_desc{};
+    upload_desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    upload_desc.Width = upload_size;
+    upload_desc.Height = 1;
+    upload_desc.DepthOrArraySize = 1;
+    upload_desc.MipLevels = 1;
+    upload_desc.Format = DXGI_FORMAT_UNKNOWN;
+    upload_desc.SampleDesc.Count = 1;
+    upload_desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+    Microsoft::WRL::ComPtr<ID3D12Resource> upload_buffer;
+    if (FAILED(d3d->CreateCommittedResource(
+            &upload_heap,
+            D3D12_HEAP_FLAG_NONE,
+            &upload_desc,
+            D3D12_RESOURCE_STATE_GENERIC_READ,
+            nullptr,
+            IID_PPV_ARGS(&upload_buffer)))) {
+        placeholder_texture_.Reset();
+        return false;
+    }
+
+    void* mapped = nullptr;
+    if (FAILED(upload_buffer->Map(0, nullptr, &mapped)) || !mapped) {
+        placeholder_texture_.Reset();
+        return false;
+    }
+
+    auto* dst_bytes = static_cast<uint8_t*>(mapped);
+    for (UINT row = 0; row < num_rows; ++row) {
+        std::memcpy(
+            dst_bytes + static_cast<size_t>(row) * row_size,
+            pixels.data() + static_cast<size_t>(row) * kWidth,
+            static_cast<size_t>(kWidth) * sizeof(uint32_t));
+    }
+    upload_buffer->Unmap(0, nullptr);
+
+    Microsoft::WRL::ComPtr<ID3D12CommandAllocator> alloc;
+    Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> list;
+    Microsoft::WRL::ComPtr<ID3D12Fence> fence;
+    if (FAILED(d3d->CreateCommandAllocator(
+            D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&alloc))) ||
+        FAILED(d3d->CreateCommandList(
+            0,
+            D3D12_COMMAND_LIST_TYPE_DIRECT,
+            alloc.Get(),
+            nullptr,
+            IID_PPV_ARGS(&list))) ||
+        FAILED(d3d->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)))) {
+        placeholder_texture_.Reset();
+        return false;
+    }
+
+    D3D12_TEXTURE_COPY_LOCATION dst_loc{
+        .pResource = placeholder_texture_.Get(),
+        .Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+        .SubresourceIndex = 0};
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+    footprint.Footprint.Width = kWidth;
+    footprint.Footprint.Height = kHeight;
+    footprint.Footprint.Depth = 1;
+    footprint.Footprint.RowPitch = static_cast<UINT>(row_size);
+    footprint.Footprint.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    D3D12_TEXTURE_COPY_LOCATION src_loc{
+        .pResource = upload_buffer.Get(),
+        .Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+        .PlacedFootprint = footprint};
+    list->CopyTextureRegion(&dst_loc, 0, 0, 0, &src_loc, nullptr);
+
+    D3D12_RESOURCE_BARRIER barrier{};
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition.pResource = placeholder_texture_.Get();
+    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COMMON;
+    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    list->ResourceBarrier(1, &barrier);
+    list->Close();
+
+    ID3D12CommandList* lists[] = {list.Get()};
+    device_.DirectQueue()->ExecuteCommandLists(1, lists);
+    const uint64_t fence_value = 1;
+    device_.DirectQueue()->Signal(fence.Get(), fence_value);
+    if (fence->GetCompletedValue() < fence_value) {
+        HANDLE event = CreateEvent(nullptr, FALSE, FALSE, nullptr);
+        if (event) {
+            fence->SetEventOnCompletion(fence_value, event);
+            WaitForSingleObject(event, INFINITE);
+            CloseHandle(event);
+        }
+    }
+
+    placeholder_ready_ = true;
+    log::Info("OpenVR: placeholder desktop texture ready");
+    return true;
+}
+
+void VROverlayManager::SubmitPlaceholderTextures() {
+    if (!EnsurePlaceholderTexture()) {
+        return;
+    }
+    for (size_t i = 0; i < overlays_.size(); ++i) {
+        if (!overlays_[i].config.visible) {
+            continue;
+        }
+        SetOverlayTexture(i, placeholder_texture_.Get(), overlays_[i].config.opacity);
+    }
 }
 
 void VROverlayManager::ApplyHeadAnchoredFallback(

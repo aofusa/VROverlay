@@ -146,29 +146,20 @@ void ProcessHudInput(
 
     if (config.wrist_hud.enabled && vr.WristHudHandle() != vr::k_ulOverlayHandleInvalid) {
         vro::HudPointerSample pointer{};
-        if (input.RaycastHudPointer(vr.WristHudHandle(), left, pointer)) {
-            const auto result = hud_interaction.Update(
-                hud_model,
-                pointer,
-                sample.trigger_pressed,
-                controller,
-                hud_model.selected_overlay,
-                config.wrist_hud.enabled);
-            if (result.overlay_dirty) {
-                SyncOverlayRuntime(hud_model.selected_overlay, controller, router, vr, config);
-            }
-            if (result.hud_enabled_changed) {
-                config.wrist_hud.enabled = result.hud_enabled;
-                vr.SetWristHudVisible(config.wrist_hud.enabled);
-            }
-        } else {
-            hud_interaction.Update(
-                hud_model,
-                {},
-                sample.trigger_pressed,
-                controller,
-                hud_model.selected_overlay,
-                config.wrist_hud.enabled);
+        static_cast<void>(input.RaycastHudPointer(vr.WristHudHandle(), left, pointer));
+        const auto result = hud_interaction.Update(
+            hud_model,
+            pointer,
+            sample.trigger_pressed,
+            controller,
+            hud_model.selected_overlay,
+            config.wrist_hud.enabled);
+        if (result.overlay_dirty) {
+            SyncOverlayRuntime(hud_model.selected_overlay, controller, router, vr, config);
+        }
+        if (result.hud_enabled_changed) {
+            config.wrist_hud.enabled = result.hud_enabled;
+            vr.SetWristHudVisible(config.wrist_hud.enabled);
         }
         hud_visual = hud_interaction.Visual();
     } else {
@@ -373,6 +364,9 @@ int RunVROverlay(HINSTANCE instance) {
         vr.CreateOverlays(config.overlays);
         vr.CreateWristHud(config.wrist_hud);
         vr.UpdateTrackingTransforms(overlay_controller);
+        for (size_t i = 0; i < overlay_controller.Count(); ++i) {
+            SyncOverlayRuntime(i, overlay_controller, router, vr, config);
+        }
         vr.StartEventThread();
         vro::log::Info("VR overlays created");
     } else {

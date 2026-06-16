@@ -1,9 +1,164 @@
 #include "OpenVRBridge/OverlayInputHandler.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 
 namespace vro {
+namespace {
+
+constexpr float kWristHudTextureAspect = 512.0f / 256.0f;
+
+struct Vec3 {
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+};
+
+Vec3 AxisX(const vr::HmdMatrix34_t& m) noexcept {
+    return {m.m[0][0], m.m[1][0], m.m[2][0]};
+}
+
+Vec3 AxisY(const vr::HmdMatrix34_t& m) noexcept {
+    return {m.m[0][1], m.m[1][1], m.m[2][1]};
+}
+
+Vec3 AxisZ(const vr::HmdMatrix34_t& m) noexcept {
+    return {m.m[0][2], m.m[1][2], m.m[2][2]};
+}
+
+Vec3 Origin(const vr::HmdMatrix34_t& m) noexcept {
+    return {m.m[0][3], m.m[1][3], m.m[2][3]};
+}
+
+Vec3 Add(Vec3 a, Vec3 b) noexcept {
+    return {a.x + b.x, a.y + b.y, a.z + b.z};
+}
+
+Vec3 Sub(Vec3 a, Vec3 b) noexcept {
+    return {a.x - b.x, a.y - b.y, a.z - b.z};
+}
+
+Vec3 Scale(Vec3 v, float s) noexcept {
+    return {v.x * s, v.y * s, v.z * s};
+}
+
+float Dot(Vec3 a, Vec3 b) noexcept {
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+float Length(Vec3 v) noexcept {
+    return std::sqrt(Dot(v, v));
+}
+
+Vec3 Normalize(Vec3 v) noexcept {
+    const float len = Length(v);
+    if (len < 1e-6f) {
+        return {};
+    }
+    return Scale(v, 1.0f / len);
+}
+
+vr::HmdMatrix34_t Multiply34(
+    const vr::HmdMatrix34_t& a,
+    const vr::HmdMatrix34_t& b) noexcept {
+    vr::HmdMatrix34_t out{};
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            out.m[i][j] =
+                a.m[i][0] * b.m[0][j] + a.m[i][1] * b.m[1][j] + a.m[i][2] * b.m[2][j];
+        }
+        out.m[i][3] =
+            a.m[i][0] * b.m[0][3] + a.m[i][1] * b.m[1][3] + a.m[i][2] * b.m[2][3] + a.m[i][3];
+    }
+    return out;
+}
+
+bool TryOpenVrRaycast(
+    vr::IVROverlay* overlay,
+    vr::VROverlayHandle_t wrist_handle,
+    const vr::TrackedDevicePose_t& pose,
+    HudPointerSample& out) noexcept {
+    const auto& m = pose.mDeviceToAbsoluteTracking;
+    const Vec3 forward = Normalize(Scale(AxisZ(m), -1.0f));
+    if (Length(forward) < 1e-4f) {
+        return false;
+    }
+
+    vr::VROverlayIntersectionParams_t params{};
+    params.vSource = {m.m[0][3], m.m[1][3], m.m[2][3]};
+    params.vDirection = {forward.x, forward.y, forward.z};
+    params.eOrigin = vr::TrackingUniverseStanding;
+
+    vr::VROverlayIntersectionResults_t results{};
+    if (!overlay->ComputeOverlayIntersection(wrist_handle, &params, &results)) {
+        return false;
+    }
+
+    out.valid = true;
+    out.u = results.vUVs.v[0];
+    out.v = results.vUVs.v[1];
+    return true;
+}
+
+bool TryManualRaycast(
+    vr::IVROverlay* overlay,
+    vr::VROverlayHandle_t wrist_handle,
+    const vr::TrackedDevicePose_t& pose,
+    HudPointerSample& out) noexcept {
+    vr::TrackedDeviceIndex_t tracked_device = vr::k_unTrackedDeviceIndexInvalid;
+    vr::HmdMatrix34_t device_to_overlay{};
+    if (overlay->GetOverlayTransformTrackedDeviceRelative(
+            wrist_handle, &tracked_device, &device_to_overlay) != vr::VROverlayError_None) {
+        return false;
+    }
+
+    float width_meters = 0.18f;
+    overlay->GetOverlayWidthInMeters(wrist_handle, &width_meters);
+    const float height_meters = width_meters / kWristHudTextureAspect;
+
+    const vr::HmdMatrix34_t world =
+        Multiply34(pose.mDeviceToAbsoluteTracking, device_to_overlay);
+    const Vec3 origin = Origin(world);
+    const Vec3 axis_x = Normalize(AxisX(world));
+    const Vec3 axis_y = Normalize(AxisY(world));
+    const Vec3 normal = Normalize(Scale(AxisZ(world), -1.0f));
+
+    const auto& m = pose.mDeviceToAbsoluteTracking;
+    const Vec3 ray_origin = {m.m[0][3], m.m[1][3], m.m[2][3]};
+    const Vec3 ray_dir = Normalize(Scale(AxisZ(m), -1.0f));
+    if (Length(ray_dir) < 1e-4f) {
+        return false;
+    }
+
+    const float denom = Dot(ray_dir, normal);
+    if (std::abs(denom) < 1e-4f) {
+        return false;
+    }
+
+    const float t = Dot(Sub(origin, ray_origin), normal) / denom;
+    if (t < 0.0f || t > 2.0f) {
+        return false;
+    }
+
+    const Vec3 hit = Add(ray_origin, Scale(ray_dir, t));
+    const Vec3 local = Sub(hit, origin);
+    const float local_x = Dot(local, axis_x);
+    const float local_y = Dot(local, axis_y);
+
+    const float u = (local_x / width_meters) + 0.5f;
+    const float v = 1.0f - ((local_y / height_meters) + 0.5f);
+    if (u < -0.05f || u > 1.05f || v < -0.05f || v > 1.05f) {
+        return false;
+    }
+
+    out.valid = true;
+    out.u = std::clamp(u, 0.0f, 1.0f);
+    out.v = std::clamp(v, 0.0f, 1.0f);
+    return true;
+}
+
+}  // namespace
 
 ControllerPoseSample ExtractPosition(const vr::TrackedDevicePose_t& pose) noexcept {
     ControllerPoseSample sample{};
@@ -81,33 +236,11 @@ bool OverlayInputHandler::RaycastHudPointer(
         return false;
     }
 
-    const auto& m = pose.mDeviceToAbsoluteTracking;
-    const float forward_x = -m.m[0][2];
-    const float forward_y = -m.m[1][2];
-    const float forward_z = -m.m[2][2];
-    const float forward_len = std::sqrt(
-        forward_x * forward_x + forward_y * forward_y + forward_z * forward_z);
-    if (forward_len < 1e-4f) {
-        return false;
+    auto* overlay = vr::VROverlay();
+    if (TryOpenVrRaycast(overlay, wrist_handle, pose, out)) {
+        return true;
     }
-
-    vr::VROverlayIntersectionParams_t params{};
-    params.vSource = {m.m[0][3], m.m[1][3], m.m[2][3]};
-    params.vDirection = {
-        forward_x / forward_len,
-        forward_y / forward_len,
-        forward_z / forward_len};
-    params.eOrigin = vr::TrackingUniverseStanding;
-
-    vr::VROverlayIntersectionResults_t results{};
-    if (!vr::VROverlay()->ComputeOverlayIntersection(wrist_handle, &params, &results)) {
-        return false;
-    }
-
-    out.valid = true;
-    out.u = results.vUVs.v[0];
-    out.v = results.vUVs.v[1];
-    return true;
+    return TryManualRaycast(overlay, wrist_handle, pose, out);
 }
 
 void OverlayInputHandler::UpdateGrab(

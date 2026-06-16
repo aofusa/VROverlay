@@ -69,6 +69,8 @@ private:
         vr::IVROverlay* overlay,
         DesktopOverlay& ov,
         const OverlayRuntimeState& state) const;
+    bool EnsurePlaceholderTexture();
+    void SubmitPlaceholderTextures();
 
     D3D12Device& device_;
     std::vector<DesktopOverlay> overlays_;
@@ -83,6 +85,8 @@ private:
     std::vector<vr::D3D12TextureData_t> overlay_d3d12_tex_;
     vr::D3D12TextureData_t wrist_d3d12_tex_{};
     bool wrist_texture_logged_ = false;
+    Microsoft::WRL::ComPtr<ID3D12Resource> placeholder_texture_;
+    bool placeholder_ready_ = false;
     std::atomic<bool> available_{false};
     std::atomic<bool> running_{false};
     std::thread event_thread_;
