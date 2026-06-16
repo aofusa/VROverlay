@@ -113,8 +113,8 @@ void SystemTray::ShowContextMenu() {
     const UINT cmd = TrackPopupMenuEx(menu, flags, pt.x, pt.y, hwnd_, nullptr);
     DestroyMenu(menu);
 
-    if (cmd != 0) {
-        PostMessageW(hwnd_, WM_COMMAND, MAKEWPARAM(cmd, 0), 0);
+    if (cmd != 0 && menu_callback_) {
+        menu_callback_(cmd);
     }
     PostMessageW(hwnd_, WM_NULL, 0, 0);
 }

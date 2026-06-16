@@ -95,6 +95,9 @@ public:
         const std::array<int32_t, vr::k_unControllerStateAxisCount>& axis_types) noexcept;
     [[nodiscard]] static int TriggerAxisIndexFromTypes(
         const std::array<int32_t, vr::k_unControllerStateAxisCount>& axis_types) noexcept;
+    [[nodiscard]] static int ResolveJoystickAxisIndex(
+        const std::array<int32_t, vr::k_unControllerStateAxisCount>& axis_types,
+        const char* controller_type) noexcept;
     [[nodiscard]] bool LeftGripEngaged() const noexcept { return left_grip_engaged_; }
     [[nodiscard]] bool LeftGripWasEngaged() const noexcept { return left_grip_was_pressed_; }
 

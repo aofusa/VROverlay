@@ -82,6 +82,19 @@ int test_overlay_input() {
         vr::k_eControllerAxis_None,
         vr::k_eControllerAxis_None,
         vr::k_eControllerAxis_None};
+
+    const std::array<int32_t, vr::k_unControllerStateAxisCount> knuckles_runtime_axes{
+        vr::k_eControllerAxis_TrackPad,
+        vr::k_eControllerAxis_Trigger,
+        vr::k_eControllerAxis_Trigger,
+        vr::k_eControllerAxis_None,
+        vr::k_eControllerAxis_None};
+    failed += expect(
+        vro::OverlayInputHandler::ResolveJoystickAxisIndex(knuckles_runtime_axes, "knuckles") == 0,
+        "knuckles runtime thumbstick axis");
+    failed += expect(
+        vro::OverlayInputHandler::ResolveJoystickAxisIndex(vive_axes, "vive_controller") < 0,
+        "vive runtime has no thumbstick axis");
     failed += expect(
         vro::OverlayInputHandler::JoystickAxisIndexFromTypes(vive_axes) < 0,
         "vive has no joystick axis");

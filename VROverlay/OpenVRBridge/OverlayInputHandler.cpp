@@ -324,6 +324,14 @@ bool ControllerTypeHasThumbstick(const char* controller_type) noexcept {
     return false;
 }
 
+bool ControllerUsesTrackPadSlotForThumbstick(const char* controller_type) noexcept {
+    if (controller_type == nullptr || controller_type[0] == '\0') {
+        return false;
+    }
+    return std::strcmp(controller_type, "knuckles") == 0 ||
+           std::strcmp(controller_type, "knuckles_ev1") == 0;
+}
+
 bool AxisTypesLookReady(
     const std::array<int32_t, vr::k_unControllerStateAxisCount>& axis_types) noexcept {
     for (const int32_t axis_type : axis_types) {
@@ -334,17 +342,24 @@ bool AxisTypesLookReady(
     return false;
 }
 
-int JoystickAxisFallback(
+int OverlayInputHandler::ResolveJoystickAxisIndex(
     const std::array<int32_t, vr::k_unControllerStateAxisCount>& axis_types,
     const char* controller_type) noexcept {
+    const int joystick_axis = JoystickAxisIndexFromTypes(axis_types);
+    if (joystick_axis >= 0) {
+        return joystick_axis;
+    }
     if (!ControllerTypeHasThumbstick(controller_type)) {
         return -1;
     }
-    if (axis_types[0] == vr::k_eControllerAxis_Joystick) {
-        return 0;
+    if (ControllerUsesTrackPadSlotForThumbstick(controller_type)) {
+        const int trackpad_axis = AxisIndexFromTypes(axis_types, vr::k_eControllerAxis_TrackPad);
+        if (trackpad_axis >= 0) {
+            return trackpad_axis;
+        }
     }
-    if (axis_types[0] != vr::k_eControllerAxis_TrackPad &&
-        axis_types[0] != vr::k_eControllerAxis_Trigger) {
+    if (axis_types[0] != vr::k_eControllerAxis_Trigger &&
+        axis_types[0] != vr::k_eControllerAxis_None) {
         return 0;
     }
     return -1;
@@ -408,10 +423,7 @@ const LegacyControllerAxisLayout& ResolveLegacyControllerAxisLayout(
         return kEmpty;
     }
 
-    layout.joystick = OverlayInputHandler::JoystickAxisIndexFromTypes(axis_types);
-    if (layout.joystick < 0) {
-        layout.joystick = JoystickAxisFallback(axis_types, type_ptr);
-    }
+    layout.joystick = OverlayInputHandler::ResolveJoystickAxisIndex(axis_types, type_ptr);
 
     layout.trigger = OverlayInputHandler::TriggerAxisIndexFromTypes(axis_types);
     if (layout.trigger < 0) {
