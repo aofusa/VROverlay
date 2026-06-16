@@ -123,6 +123,7 @@ set(SOURCES
     UI/SystemTray.cpp
     UI/WristHudLayout.cpp
     UI/OverlayPointerDraw.cpp
+    UI/OverlayPointerStamp.cpp
     UI/HudPointerInteraction.cpp
     include/ThreadAffinity.cpp
     include/ConsoleLog.cpp

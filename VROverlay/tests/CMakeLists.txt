@@ -12,7 +12,9 @@ set(TEST_SOURCES
     test_overlay_attach.cpp
     test_transform_math.cpp
     test_overlay_pointer_draw.cpp
+    test_overlay_pointer_stamp.cpp
     ../UI/OverlayPointerDraw.cpp
+    ../UI/OverlayPointerStamp.cpp
     test_overlay_controller.cpp
     test_overlay_placement.cpp
     test_overlay_input.cpp

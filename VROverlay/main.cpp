@@ -11,6 +11,7 @@
 #include "SystemMonitor/BatteryPoller.h"
 #include "SystemMonitor/ClockReader.h"
 #include "UI/HudPointerInteraction.h"
+#include "UI/OverlayPointerStamp.h"
 #include "UI/SystemTray.h"
 #include "UI/WristHudLayout.h"
 #include "include/AppMain.h"
@@ -294,6 +295,15 @@ void OpenVRThreadProc(
                         desktop_pointer,
                         aim_device));
                 }
+                if (desktop_pointer.valid) {
+                    vro::GlobalOverlayPointerStampState().Set(
+                        desktop_index,
+                        true,
+                        desktop_pointer.u,
+                        desktop_pointer.v);
+                } else {
+                    vro::GlobalOverlayPointerStampState().Clear(desktop_index);
+                }
             }
 
             if (config.wrist_hud.enabled && !hud_model.lines.empty()) {
@@ -321,13 +331,6 @@ void OpenVRThreadProc(
                 }
                 if (pool.WaitForSlotPresentReady(latest.processed.slot, &g_running)) {
                     if (idx < controller.Count() && controller.State(idx).visible) {
-                        if (desktop_pointer.valid && idx == desktop_index) {
-                            static_cast<void>(pool.CompositePointerOverlay(
-                                latest.processed.slot,
-                                desktop_pointer.u,
-                                desktop_pointer.v,
-                                &g_running));
-                        }
                         ID3D12Resource* present = latest.processed.present
                             ? latest.processed.present.Get()
                             : latest.processed.texture.Get();

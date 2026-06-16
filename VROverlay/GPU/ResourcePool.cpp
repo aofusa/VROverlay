@@ -1,7 +1,6 @@
 #include "GPU/ResourcePool.h"
 
 #include "GPU/BgraScaler.h"
-#include "UI/OverlayPointerDraw.h"
 
 #include <algorithm>
 #include <cstring>
@@ -88,10 +87,6 @@ void ResourcePool::Shutdown() {
     upload_buffer_.Reset();
     upload_row_pitch_ = 0;
     upload_size_ = 0;
-    readback_buffer_.Reset();
-    readback_row_pitch_ = 0;
-    readback_size_ = 0;
-
     if (direct_event_) {
         CloseHandle(direct_event_);
         direct_event_ = nullptr;
@@ -288,148 +283,6 @@ bool ResourcePool::UploadCpuBGRAToPresent(
     device_.DirectQueue()->Signal(direct_fence_.Get(), direct_fence_value_);
     slot_present_fence_[slot] = direct_fence_value_;
     return true;
-}
-
-bool ResourcePool::EnsureReadbackBuffer() {
-    if (readback_buffer_) {
-        return true;
-    }
-    if (width_ == 0 || height_ == 0) {
-        return false;
-    }
-
-    auto* d3d = device_.Device();
-    D3D12_RESOURCE_DESC tex_desc{};
-    tex_desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-    tex_desc.Width = width_;
-    tex_desc.Height = height_;
-    tex_desc.DepthOrArraySize = 1;
-    tex_desc.MipLevels = 1;
-    tex_desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-    tex_desc.SampleDesc.Count = 1;
-    tex_desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
-
-    UINT num_rows = 0;
-    UINT64 row_size = 0;
-    d3d->GetCopyableFootprints(&tex_desc, 0, 1, 0, nullptr, &num_rows, &row_size, &readback_size_);
-    readback_row_pitch_ = static_cast<uint32_t>(row_size);
-
-    D3D12_HEAP_PROPERTIES readback_heap{};
-    readback_heap.Type = D3D12_HEAP_TYPE_READBACK;
-    D3D12_RESOURCE_DESC readback_desc{};
-    readback_desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    readback_desc.Width = readback_size_;
-    readback_desc.Height = 1;
-    readback_desc.DepthOrArraySize = 1;
-    readback_desc.MipLevels = 1;
-    readback_desc.Format = DXGI_FORMAT_UNKNOWN;
-    readback_desc.SampleDesc.Count = 1;
-    readback_desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-
-    return SUCCEEDED(d3d->CreateCommittedResource(
-        &readback_heap,
-        D3D12_HEAP_FLAG_NONE,
-        &readback_desc,
-        D3D12_RESOURCE_STATE_COPY_DEST,
-        nullptr,
-        IID_PPV_ARGS(&readback_buffer_)));
-}
-
-bool ResourcePool::CompositePointerOverlay(
-    uint32_t slot,
-    float u,
-    float v,
-    const std::atomic<bool>* cancel) {
-    if (slot >= FRAME_LATENCY || !present_textures_[slot]) {
-        return false;
-    }
-    if (!EnsureReadbackBuffer() || !EnsureDirectCopyContext()) {
-        return false;
-    }
-
-    const uint64_t prior_fence = slot_present_fence_[slot];
-    if (prior_fence != 0 && !WaitForGpu(prior_fence, cancel)) {
-        return false;
-    }
-
-    D3D12_RESOURCE_DESC tex_desc{};
-    tex_desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-    tex_desc.Width = width_;
-    tex_desc.Height = height_;
-    tex_desc.DepthOrArraySize = 1;
-    tex_desc.MipLevels = 1;
-    tex_desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-    tex_desc.SampleDesc.Count = 1;
-    tex_desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
-
-    D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
-    UINT num_rows = 0;
-    UINT64 row_size = 0;
-    UINT64 total_size = 0;
-    device_.Device()->GetCopyableFootprints(
-        &tex_desc, 0, 1, 0, &footprint, &num_rows, &row_size, &total_size);
-
-    direct_alloc_->Reset();
-    direct_list_->Reset(direct_alloc_.Get(), nullptr);
-
-    auto* present = present_textures_[slot].Get();
-    Transition(direct_list_.Get(), present, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_SOURCE);
-
-    D3D12_TEXTURE_COPY_LOCATION dst_loc{
-        .pResource = readback_buffer_.Get(),
-        .Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
-        .PlacedFootprint = footprint};
-    D3D12_TEXTURE_COPY_LOCATION src_loc{
-        .pResource = present,
-        .Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
-        .SubresourceIndex = 0};
-    direct_list_->CopyTextureRegion(&dst_loc, 0, 0, 0, &src_loc, nullptr);
-
-    Transition(direct_list_.Get(), present, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COMMON);
-    direct_list_->Close();
-
-    ID3D12CommandList* lists[] = {direct_list_.Get()};
-    device_.DirectQueue()->ExecuteCommandLists(1, lists);
-    ++direct_fence_value_;
-    device_.DirectQueue()->Signal(direct_fence_.Get(), direct_fence_value_);
-    if (!WaitForGpu(direct_fence_value_, cancel)) {
-        return false;
-    }
-
-    void* mapped = nullptr;
-    if (FAILED(readback_buffer_->Map(0, nullptr, &mapped)) || !mapped) {
-        return false;
-    }
-    DrawPointerOnBGRA(
-        static_cast<uint8_t*>(mapped),
-        width_,
-        height_,
-        readback_row_pitch_,
-        u,
-        v);
-    readback_buffer_->Unmap(0, nullptr);
-
-    direct_alloc_->Reset();
-    direct_list_->Reset(direct_alloc_.Get(), nullptr);
-    Transition(direct_list_.Get(), present, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
-
-    dst_loc = {
-        .pResource = present,
-        .Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
-        .SubresourceIndex = 0};
-    src_loc = {
-        .pResource = readback_buffer_.Get(),
-        .Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
-        .PlacedFootprint = footprint};
-    direct_list_->CopyTextureRegion(&dst_loc, 0, 0, 0, &src_loc, nullptr);
-
-    Transition(direct_list_.Get(), present, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON);
-    direct_list_->Close();
-    device_.DirectQueue()->ExecuteCommandLists(1, lists);
-    ++direct_fence_value_;
-    device_.DirectQueue()->Signal(direct_fence_.Get(), direct_fence_value_);
-    slot_present_fence_[slot] = direct_fence_value_;
-    return WaitForGpu(direct_fence_value_, cancel);
 }
 
 bool ResourcePool::WaitForSlotPresentReady(uint32_t slot, const std::atomic<bool>* cancel) {

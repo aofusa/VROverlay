@@ -38,6 +38,7 @@ public:
         ResourcePool& pool,
         uint32_t slot,
         uint8_t scaled_buffer,
+        size_t overlay_index,
         float opacity,
         const std::atomic<bool>* cancel);
 

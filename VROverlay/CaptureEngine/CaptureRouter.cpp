@@ -173,6 +173,7 @@ void CaptureRouter::RenderThreadProc() {
                     pool_,
                     slot.slot,
                     captured.scaled_buffer,
+                    i,
                     o.opacity,
                     &running_);
             } else if (o.wgc) {

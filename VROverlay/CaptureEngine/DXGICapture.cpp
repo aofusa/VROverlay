@@ -1,4 +1,6 @@
 #include "CaptureEngine/DXGICapture.h"
+#include "UI/OverlayPointerDraw.h"
+#include "UI/OverlayPointerStamp.h"
 #include "GPU/BgraScaler.h"
 #include "include/ConsoleLog.h"
 #include "include/ThreadAffinity.h"
@@ -102,14 +104,27 @@ bool DXGICapture::UploadScaledToPresent(
     ResourcePool& pool,
     uint32_t slot,
     uint8_t scaled_buffer,
+    size_t overlay_index,
     float opacity,
     const std::atomic<bool>* cancel) {
     if (scaled_buffer >= kDxgiStagingBufferCount || present_width_ == 0 || present_height_ == 0) {
         return false;
     }
-    const auto& pixels = scaled_buffers_[scaled_buffer];
+    auto& pixels = scaled_buffers_[scaled_buffer];
     if (pixels.empty()) {
         return false;
+    }
+
+    float pointer_u = 0.0f;
+    float pointer_v = 0.0f;
+    if (GlobalOverlayPointerStampState().Get(overlay_index, pointer_u, pointer_v)) {
+        DrawPointerOnBGRA(
+            pixels.data(),
+            present_width_,
+            present_height_,
+            scaled_pitch_,
+            pointer_u,
+            pointer_v);
     }
 
     return pool.UploadCpuBGRAToPresent(
