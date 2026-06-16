@@ -376,6 +376,7 @@ int TriggerAxisFallback(const char* controller_type) noexcept {
 struct LegacyControllerAxisLayout {
     int joystick = -1;
     int trigger = -1;
+    bool joystick_on_trackpad_slot = false;
     bool resolved = false;
     bool logged = false;
 };
@@ -424,6 +425,10 @@ const LegacyControllerAxisLayout& ResolveLegacyControllerAxisLayout(
     }
 
     layout.joystick = OverlayInputHandler::ResolveJoystickAxisIndex(axis_types, type_ptr);
+    layout.joystick_on_trackpad_slot =
+        layout.joystick >= 0 &&
+        static_cast<uint32_t>(layout.joystick) < vr::k_unControllerStateAxisCount &&
+        axis_types[layout.joystick] == vr::k_eControllerAxis_TrackPad;
 
     layout.trigger = OverlayInputHandler::TriggerAxisIndexFromTypes(axis_types);
     if (layout.trigger < 0) {
@@ -449,10 +454,32 @@ const LegacyControllerAxisLayout& ResolveLegacyControllerAxisLayout(
     return layout;
 }
 
+bool OverlayInputHandler::IsDigitalStickInput(
+    const vr::VRControllerState_t& state,
+    bool joystick_on_trackpad_slot) noexcept {
+    const uint64_t digital_pressed =
+        vr::ButtonMaskFromId(vr::k_EButton_DPad_Left) |
+        vr::ButtonMaskFromId(vr::k_EButton_DPad_Up) |
+        vr::ButtonMaskFromId(vr::k_EButton_DPad_Right) |
+        vr::ButtonMaskFromId(vr::k_EButton_DPad_Down) |
+        vr::ButtonMaskFromId(vr::k_EButton_IndexController_JoyStick);
+    if ((state.ulButtonPressed & digital_pressed) != 0) {
+        return true;
+    }
+    if (joystick_on_trackpad_slot &&
+        (state.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Touchpad)) != 0) {
+        return true;
+    }
+    return false;
+}
+
 float ReadJoystickY(
     const LegacyControllerAxisLayout& layout,
     const vr::VRControllerState_t& state) noexcept {
     if (layout.joystick < 0) {
+        return 0.0f;
+    }
+    if (OverlayInputHandler::IsDigitalStickInput(state, layout.joystick_on_trackpad_slot)) {
         return 0.0f;
     }
     return state.rAxis[layout.joystick].y;

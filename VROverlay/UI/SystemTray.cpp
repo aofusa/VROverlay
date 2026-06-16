@@ -83,7 +83,11 @@ LRESULT CALLBACK SystemTray::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM 
         return 0;
     }
     if (msg == WM_COMMAND && g_tray->menu_callback_) {
-        g_tray->menu_callback_(LOWORD(wparam));
+        const UINT cmd = LOWORD(wparam);
+        g_tray->menu_callback_(cmd);
+        if (cmd == CMD_EXIT) {
+            DestroyWindow(hwnd);
+        }
         return 0;
     }
     if (msg == WM_DESTROY) {
@@ -113,8 +117,8 @@ void SystemTray::ShowContextMenu() {
     const UINT cmd = TrackPopupMenuEx(menu, flags, pt.x, pt.y, hwnd_, nullptr);
     DestroyMenu(menu);
 
-    if (cmd != 0 && menu_callback_) {
-        menu_callback_(cmd);
+    if (cmd != 0) {
+        SendMessageW(hwnd_, WM_COMMAND, MAKEWPARAM(cmd, 0), 0);
     }
     PostMessageW(hwnd_, WM_NULL, 0, 0);
 }

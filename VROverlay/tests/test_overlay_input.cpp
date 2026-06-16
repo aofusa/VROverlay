@@ -95,6 +95,27 @@ int test_overlay_input() {
     failed += expect(
         vro::OverlayInputHandler::ResolveJoystickAxisIndex(vive_axes, "vive_controller") < 0,
         "vive runtime has no thumbstick axis");
+
+    vr::VRControllerState_t analog_state{};
+    analog_state.rAxis[0].y = 0.75f;
+    failed += expect(
+        !vro::OverlayInputHandler::IsDigitalStickInput(analog_state, true),
+        "analog stick deflection allowed");
+
+    vr::VRControllerState_t touchpad_click_state{};
+    touchpad_click_state.ulButtonPressed =
+        vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Touchpad);
+    touchpad_click_state.rAxis[0].y = 1.0f;
+    failed += expect(
+        vro::OverlayInputHandler::IsDigitalStickInput(touchpad_click_state, true),
+        "trackpad click blocked on index thumbstick slot");
+
+    vr::VRControllerState_t dpad_state{};
+    dpad_state.ulButtonPressed = vr::ButtonMaskFromId(vr::k_EButton_DPad_Up);
+    failed += expect(
+        vro::OverlayInputHandler::IsDigitalStickInput(dpad_state, false),
+        "dpad input blocked");
+
     failed += expect(
         vro::OverlayInputHandler::JoystickAxisIndexFromTypes(vive_axes) < 0,
         "vive has no joystick axis");

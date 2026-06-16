@@ -469,8 +469,8 @@ int RunVROverlay(HINSTANCE instance) {
         "VROverlay ready. Aim right controller at left wrist HUD, hold trigger and slide to adjust.");
     tray.SetMenuCallback([&](UINT cmd) {
         if (cmd == vro::SystemTray::CMD_EXIT) {
+            vro::log::Info("Exit requested from system tray");
             g_running = false;
-            PostQuitMessage(0);
         } else if (cmd == vro::SystemTray::CMD_TOGGLE_HUD) {
             config.wrist_hud.enabled = !config.wrist_hud.enabled;
             if (vr_ok) {
@@ -503,7 +503,7 @@ int RunVROverlay(HINSTANCE instance) {
         if (!tray.ProcessMessages()) {
             break;
         }
-        Sleep(16);
+        Sleep(1);
     }
 
     g_running = false;
