@@ -28,6 +28,9 @@ int test_default_config() {
     failed += expect(cfg.overlays[0].pos_z == 0.0f, "default desktop pos_z");
     failed += expect(cfg.overlays[0].visible, "default desktop visible");
     failed += expect(cfg.wrist_hud.enabled, "default wrist hud enabled");
+    failed += expect(
+        cfg.wrist_hud.display_mode == vro::WristHudDisplayMode::Minimal,
+        "default wrist hud minimal");
     failed += expect(!cfg.general.debug_always_show_hand_overlays, "default debug always show off");
 
     vro::ConfigManager mgr;

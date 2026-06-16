@@ -43,8 +43,11 @@ struct OverlayConfig {
     };
 };
 
+enum class WristHudDisplayMode { Minimal, Full };
+
 struct WristHudConfig {
     bool enabled = true;
+    WristHudDisplayMode display_mode = WristHudDisplayMode::Minimal;
     float width_meters = 0.18f;
     bool show_battery = true;
     bool show_time = true;

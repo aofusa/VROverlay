@@ -103,7 +103,20 @@ bool ConfigManager::ParseIni(std::wstring_view content, AppConfig& out) {
             }
         } else if (name == L"wrist_hud") {
             if (auto it = kv.find(L"enabled"); it != kv.end()) {
-                ParseBool(it->second, out.wrist_hud.enabled);
+                bool enabled = true;
+                if (ParseBool(it->second, enabled)) {
+                    out.wrist_hud.enabled = enabled;
+                    if (!enabled) {
+                        out.wrist_hud.display_mode = WristHudDisplayMode::Minimal;
+                    }
+                }
+            }
+            if (auto it = kv.find(L"display_mode"); it != kv.end()) {
+                if (it->second == L"full") {
+                    out.wrist_hud.display_mode = WristHudDisplayMode::Full;
+                } else if (it->second == L"minimal") {
+                    out.wrist_hud.display_mode = WristHudDisplayMode::Minimal;
+                }
             }
             if (auto it = kv.find(L"width_meters"); it != kv.end()) {
                 ParseFloat(it->second, out.wrist_hud.width_meters);
@@ -198,6 +211,7 @@ AppConfig ConfigManager::CreateDefault() noexcept {
     cfg.general.launch_minimized = true;
     cfg.general.start_with_steamvr = true;
     cfg.wrist_hud.enabled = true;
+    cfg.wrist_hud.display_mode = WristHudDisplayMode::Minimal;
     cfg.wrist_hud.width_meters = 0.18f;
     cfg.wrist_hud.show_battery = true;
     cfg.wrist_hud.show_time = true;
@@ -261,6 +275,9 @@ bool ConfigManager::Save(std::wstring_view path) const {
 
     file << L"[wrist_hud]\n";
     file << L"enabled = " << (config_.wrist_hud.enabled ? L"true" : L"false") << L"\n";
+    file << L"display_mode = "
+         << (config_.wrist_hud.display_mode == WristHudDisplayMode::Full ? L"full" : L"minimal")
+         << L"\n";
     file << L"width_meters = " << config_.wrist_hud.width_meters << L"\n";
     file << L"show_battery = " << (config_.wrist_hud.show_battery ? L"true" : L"false") << L"\n";
     file << L"show_time = " << (config_.wrist_hud.show_time ? L"true" : L"false") << L"\n";

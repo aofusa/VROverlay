@@ -18,8 +18,8 @@ HudInteractionResult HudPointerInteraction::Update(
     bool trigger_pressed,
     OverlayController& controller,
     size_t overlay_index,
-    bool hud_enabled) noexcept {
-    HudInteractionResult result{.hud_enabled = hud_enabled};
+    WristHudDisplayMode display_mode) noexcept {
+    HudInteractionResult result{.display_mode = display_mode};
 
     if (pointer.valid) {
         pointer_ = pointer;
@@ -40,20 +40,20 @@ HudInteractionResult HudPointerInteraction::Update(
         const auto* row = FindHudParameterRow(model, active_);
         if (row) {
             if (active_ == HudParameter::Opacity) {
-                bool next_hud = hud_enabled;
+                WristHudDisplayMode next_mode = display_mode;
                 if (ApplyHudParameterAtU(
                         active_,
                         pointer.u,
                         model,
                         controller,
                         overlay_index,
-                        hud_enabled,
-                        next_hud)) {
+                        display_mode,
+                        next_mode)) {
                     result.overlay_dirty = true;
                 }
-                if (next_hud != hud_enabled) {
-                    result.hud_enabled_changed = true;
-                    result.hud_enabled = next_hud;
+                if (next_mode != display_mode) {
+                    result.display_mode_changed = true;
+                    result.display_mode = next_mode;
                 }
             } else {
                 const float t = NormalizeSliderU(*row, pointer.u);
@@ -68,20 +68,20 @@ HudInteractionResult HudPointerInteraction::Update(
                 }
                 if (segment != last_slider_segment_) {
                     last_slider_segment_ = segment;
-                    bool next_hud = hud_enabled;
+                    WristHudDisplayMode next_mode = display_mode;
                     if (ApplyHudParameterAtU(
                             active_,
                             pointer.u,
                             model,
                             controller,
                             overlay_index,
-                            hud_enabled,
-                            next_hud)) {
+                            display_mode,
+                            next_mode)) {
                         result.overlay_dirty = true;
                     }
-                    if (next_hud != hud_enabled) {
-                        result.hud_enabled_changed = true;
-                        result.hud_enabled = next_hud;
+                    if (next_mode != display_mode) {
+                        result.display_mode_changed = true;
+                        result.display_mode = next_mode;
                     }
                 }
             }
@@ -89,6 +89,22 @@ HudInteractionResult HudPointerInteraction::Update(
     }
 
     if (!trigger_pressed && trigger_was_pressed_) {
+        if (active_ == HudParameter::OpenSettings &&
+            pointer_.valid &&
+            FindHudParameterRow(model, HudParameter::OpenSettings)) {
+            WristHudDisplayMode next_mode = display_mode;
+            if (ApplyHudParameterAtU(
+                    HudParameter::OpenSettings,
+                    0.75f,
+                    model,
+                    controller,
+                    overlay_index,
+                    display_mode,
+                    next_mode)) {
+                result.display_mode_changed = true;
+                result.display_mode = next_mode;
+            }
+        }
         active_ = HudParameter::None;
         last_slider_segment_ = -1;
     }

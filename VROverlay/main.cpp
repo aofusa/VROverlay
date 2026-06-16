@@ -107,8 +107,9 @@ void LogOverlayConfig(const vro::AppConfig& config) {
             o.opacity);
     }
     vro::log::Info(
-        "Wrist HUD: enabled=%s",
-        config.wrist_hud.enabled ? "yes" : "no");
+        "Wrist HUD: enabled=%s mode=%s",
+        config.wrist_hud.enabled ? "yes" : "no",
+        config.wrist_hud.display_mode == vro::WristHudDisplayMode::Full ? "full" : "minimal");
 }
 
 void SyncOverlayRuntime(
@@ -145,10 +146,13 @@ void ProcessHudInput(
     const bool left_grip_now =
         left_ok && vro::OverlayInputHandler::GripEngaged(left_sample.grip_value, input.LeftGripEngaged());
     const bool skip_left_grab_begin =
-        !config.wrist_hud.enabled && left_grip_now && !left_grip_was_pressed;
+        config.wrist_hud.enabled &&
+        config.wrist_hud.display_mode == vro::WristHudDisplayMode::Minimal &&
+        left_grip_now && !left_grip_was_pressed;
     if (skip_left_grab_begin) {
-        config.wrist_hud.enabled = true;
-        vr.SetWristHudVisible(true);
+        config.wrist_hud.display_mode = vro::WristHudDisplayMode::Full;
+        vr.SetWristHudDisplayMode(
+            vro::WristHudDisplayMode::Full, config.wrist_hud.width_meters);
     }
 
     if (config.wrist_hud.enabled &&
@@ -174,13 +178,14 @@ void ProcessHudInput(
             trigger_pressed,
             controller,
             hud_model.selected_overlay,
-            config.wrist_hud.enabled);
+            config.wrist_hud.display_mode);
         if (result.overlay_dirty) {
             SyncOverlayRuntime(hud_model.selected_overlay, controller, sync_ctx);
         }
-        if (result.hud_enabled_changed) {
-            config.wrist_hud.enabled = result.hud_enabled;
-            vr.SetWristHudVisible(config.wrist_hud.enabled);
+        if (result.display_mode_changed) {
+            config.wrist_hud.display_mode = result.display_mode;
+            vr.SetWristHudDisplayMode(
+                config.wrist_hud.display_mode, config.wrist_hud.width_meters);
         }
         hud_visual = hud_interaction.Visual();
     } else {
@@ -277,7 +282,7 @@ void OpenVRThreadProc(
                     controller,
                     overlay_name,
                     overlay_index,
-                    config.wrist_hud.enabled,
+                    config.wrist_hud.display_mode,
                     config.wrist_hud.show_battery,
                     config.wrist_hud.show_time);
             }
@@ -425,6 +430,8 @@ int RunVROverlay(HINSTANCE instance) {
     if (vr_ok) {
         vr.CreateOverlays(config.overlays);
         vr.CreateWristHud(config.wrist_hud);
+        vr.SetWristHudDisplayMode(
+            config.wrist_hud.display_mode, config.wrist_hud.width_meters);
         vr.UpdateTrackingTransforms(overlay_controller);
         for (size_t i = 0; i < overlay_controller.Count(); ++i) {
             SyncOverlayRuntime(i, overlay_controller, sync_ctx);
@@ -472,9 +479,22 @@ int RunVROverlay(HINSTANCE instance) {
             vro::log::Info("Exit requested from system tray");
             g_running = false;
         } else if (cmd == vro::SystemTray::CMD_TOGGLE_HUD) {
-            config.wrist_hud.enabled = !config.wrist_hud.enabled;
-            if (vr_ok) {
-                vr.SetWristHudVisible(config.wrist_hud.enabled);
+            if (!config.wrist_hud.enabled) {
+                config.wrist_hud.enabled = true;
+                if (vr_ok) {
+                    vr.SetWristHudVisible(true);
+                    vr.SetWristHudDisplayMode(
+                        config.wrist_hud.display_mode, config.wrist_hud.width_meters);
+                }
+            } else {
+                config.wrist_hud.display_mode =
+                    config.wrist_hud.display_mode == vro::WristHudDisplayMode::Full
+                        ? vro::WristHudDisplayMode::Minimal
+                        : vro::WristHudDisplayMode::Full;
+                if (vr_ok) {
+                    vr.SetWristHudDisplayMode(
+                        config.wrist_hud.display_mode, config.wrist_hud.width_meters);
+                }
             }
         } else if (cmd == vro::SystemTray::CMD_TOGGLE_DESKTOP) {
             overlay_controller.ToggleVisible(0);

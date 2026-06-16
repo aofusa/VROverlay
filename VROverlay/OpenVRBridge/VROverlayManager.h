@@ -35,6 +35,7 @@ public:
     void SetOverlayVisible(size_t index, bool visible);
     void UpdateWristHudTexture(ID3D12Resource* texture);
     void SetWristHudVisible(bool visible);
+    void SetWristHudDisplayMode(WristHudDisplayMode mode, float base_width_meters);
     void UpdateTrackingTransforms(const OverlayController& controller);
     void ApplyGrabTransform(size_t index, const OverlayRuntimeState& state);
 
@@ -72,6 +73,13 @@ private:
         const OverlayRuntimeState& state) const;
     bool EnsurePlaceholderTexture();
     void SubmitPlaceholderTextures();
+    vr::HmdMatrix34_t ClearNearClipFromHmd(
+        const vr::HmdMatrix34_t& world_transform,
+        const vr::TrackedDevicePose_t& hmd_pose) const noexcept;
+    vr::HmdMatrix34_t AdjustTrackedTransformForNearClip(
+        uint32_t device_index,
+        const vr::HmdMatrix34_t& device_to_overlay,
+        const vr::TrackedDevicePose_t& hmd_pose) const noexcept;
 
     D3D12Device& device_;
     std::vector<DesktopOverlay> overlays_;

@@ -9,8 +9,8 @@ namespace vro {
 
 struct HudInteractionResult {
     bool overlay_dirty = false;
-    bool hud_enabled_changed = false;
-    bool hud_enabled = true;
+    bool display_mode_changed = false;
+    WristHudDisplayMode display_mode = WristHudDisplayMode::Minimal;
 };
 
 class HudPointerInteraction {
@@ -23,7 +23,7 @@ public:
         bool trigger_pressed,
         OverlayController& controller,
         size_t overlay_index,
-        bool hud_enabled) noexcept;
+        WristHudDisplayMode display_mode) noexcept;
 
     [[nodiscard]] HudPointerVisual Visual() const noexcept;
 

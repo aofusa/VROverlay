@@ -26,7 +26,14 @@ int test_hud_pointer_interaction() {
     vro::ClockState clock{.time_hhmm = L"12:34"};
     vro::BatteryState battery{};
     const auto model = vro::BuildWristHudModel(
-        clock, battery, controller, L"MainDesktop", 0, true, false, true);
+        clock,
+        battery,
+        controller,
+        L"MainDesktop",
+        0,
+        vro::WristHudDisplayMode::Full,
+        false,
+        true);
 
     failed += expect(
         vro::HitTestHudParameter(model, 0.5f, vro::HudLineCenterV(2)) ==
@@ -47,7 +54,8 @@ int test_hud_pointer_interaction() {
     vro::HudPointerInteraction interaction;
     const vro::HudPointerSample pointer{
         .valid = true, .u = 0.8f, .v = vro::HudLineCenterV(4)};
-    auto result = interaction.Update(model, pointer, true, controller, 0, true);
+    auto result = interaction.Update(
+        model, pointer, true, controller, 0, vro::WristHudDisplayMode::Full);
     failed += expect(result.overlay_dirty, "dragging opacity marks dirty");
     failed += expect(controller.State(0).opacity > 0.7f, "opacity slider value");
 

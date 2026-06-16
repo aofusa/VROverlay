@@ -33,9 +33,16 @@ int test_overlay_input() {
     vro::ClockState clock{.time_hhmm = L"12:00"};
     vro::BatteryState battery{};
     const auto model = vro::BuildWristHudModel(
-        clock, battery, controller, L"MainDesktop", 0, true, false, true);
+        clock,
+        battery,
+        controller,
+        L"MainDesktop",
+        0,
+        vro::WristHudDisplayMode::Full,
+        false,
+        true);
 
-    bool hud_enabled = true;
+    vro::WristHudDisplayMode display_mode = vro::WristHudDisplayMode::Full;
     failed += expect(
         vro::ApplyHudParameterAtU(
             vro::HudParameter::Attach,
@@ -43,8 +50,8 @@ int test_overlay_input() {
             model,
             controller,
             0,
-            hud_enabled,
-            hud_enabled),
+            display_mode,
+            display_mode),
         "attach slider apply");
     failed += expect(
         controller.State(0).attach == vro::HandAttachMode::RightDorsal,
@@ -130,8 +137,8 @@ int test_overlay_input() {
             model,
             controller,
             0,
-            hud_enabled,
-            hud_enabled),
+            display_mode,
+            display_mode),
         "reset placement apply");
 
     if (failed == 0) {

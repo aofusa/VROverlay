@@ -23,6 +23,7 @@ enum class HudParameter {
     Opacity,
     GrabMove,
     HudPanel,
+    OpenSettings,
     ResetPlacement,
 };
 
@@ -59,6 +60,7 @@ constexpr uint32_t kHudTextureHeight = 256;
 constexpr uint32_t kHudTextOriginY = 8;
 constexpr uint32_t kHudTextLineAdvance = 16;
 constexpr float kHudTextureVScale = 255.0f;
+constexpr float kWristHudMinimalWidthScale = 0.25f;
 
 void HudLineRowUv(size_t line_index, float& y0, float& y1) noexcept;
 [[nodiscard]] float HudLineCenterV(size_t line_index) noexcept;
@@ -70,9 +72,12 @@ void HudLineRowUv(size_t line_index, float& y0, float& y1) noexcept;
     const OverlayController& controller,
     const std::wstring& overlay_name,
     size_t selected_overlay,
-    bool hud_enabled,
+    WristHudDisplayMode display_mode,
     bool show_battery,
     bool show_time);
+[[nodiscard]] float WristHudWidthMeters(
+    float base_width_meters,
+    WristHudDisplayMode display_mode) noexcept;
 [[nodiscard]] HudParameter HitTestHudParameter(const WristHudModel& model, float u, float v) noexcept;
 [[nodiscard]] const HudParameterRow* FindHudParameterRow(
     const WristHudModel& model,
@@ -87,8 +92,8 @@ void HudLineRowUv(size_t line_index, float& y0, float& y1) noexcept;
     const WristHudModel& model,
     OverlayController& controller,
     size_t overlay_index,
-    bool hud_enabled,
-    bool& out_hud_enabled) noexcept;
+    WristHudDisplayMode display_mode,
+    WristHudDisplayMode& out_display_mode) noexcept;
 [[nodiscard]] bool IsGlyphSupported(wchar_t ch) noexcept;
 
 }  // namespace vro

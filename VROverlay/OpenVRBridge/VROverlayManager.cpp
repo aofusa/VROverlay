@@ -3,6 +3,7 @@
 #include "OpenVRBridge/ControllerLookup.h"
 #include "OpenVRBridge/HandAttachTransform.h"
 #include "OpenVRBridge/TransformMath.h"
+#include "UI/WristHudLayout.h"
 #include "include/ConsoleLog.h"
 #include "include/ThreadAffinity.h"
 
@@ -49,6 +50,9 @@ void LogOverlayError(const char* action, vr::EVROverlayError err) {
     const char* name = vr::VROverlay() ? vr::VROverlay()->GetOverlayErrorNameFromEnum(err) : "unknown";
     log::Warn("OpenVR %s failed: %s (%d)", action, name ? name : "unknown", static_cast<int>(err));
 }
+
+constexpr float kDesktopNearClipMeters = 0.001f;
+constexpr float kDesktopNearClipMarginMeters = 0.005f;
 
 }  // namespace
 
@@ -210,7 +214,11 @@ void VROverlayManager::ApplyGrabTransform(size_t index, const OverlayRuntimeStat
         return;
     }
 
-    const auto transform = MakeWorldFixedTransform(state);
+    auto transform = MakeWorldFixedTransform(state);
+    vr::TrackedDevicePose_t hmd_pose{};
+    if (GetHmdPose(hmd_pose)) {
+        transform = ClearNearClipFromHmd(transform, hmd_pose);
+    }
     overlay->SetOverlayTransformAbsolute(ov.handle, vr::TrackingUniverseStanding, &transform);
     overlay->SetOverlayWidthInMeters(ov.handle, state.width_meters);
     overlay->SetOverlayAlpha(ov.handle, state.opacity);
@@ -259,6 +267,7 @@ bool VROverlayManager::CreateOverlays(const std::vector<OverlayConfig>& configs)
             ov.handle, vr::VROverlayFlags_IgnoreTextureAlpha, true);
         overlay->SetOverlayFlag(
             ov.handle, vr::VROverlayFlags_SortWithNonSceneOverlays, true);
+        overlay->SetOverlaySortOrder(ov.handle, 100u);
         if (HandAttachIsWorldFixed(cfg.hand_attach)) {
             OverlayRuntimeState state{};
             state.world_x = cfg.has_custom_placement ? cfg.place_x : cfg.pos_x;
@@ -352,7 +361,8 @@ bool VROverlayManager::CreateWristHud(const WristHudConfig& config) {
         LogOverlayError("CreateWristHud", create_err);
         return false;
     }
-    overlay->SetOverlayWidthInMeters(wrist_handle_, config.width_meters);
+    const float width = WristHudWidthMeters(config.width_meters, config.display_mode);
+    overlay->SetOverlayWidthInMeters(wrist_handle_, width);
     overlay->SetOverlayAlpha(wrist_handle_, 1.0f);
     overlay->SetOverlayFlag(
         wrist_handle_, vr::VROverlayFlags_MakeOverlaysInteractiveIfVisible, true);
@@ -536,7 +546,11 @@ void VROverlayManager::ApplyHeadAnchoredFallback(
     cfg.pos_x = 0.0f;
     cfg.pos_y = 0.0f;
     cfg.pos_z = -1.5f;
-    const auto transform = MakeHeadAnchoredTransform(cfg);
+    auto transform = MakeHeadAnchoredTransform(cfg);
+    vr::TrackedDevicePose_t hmd_pose{};
+    if (GetHmdPose(hmd_pose)) {
+        transform = ClearNearClipFromHmd(transform, hmd_pose);
+    }
     constexpr float kFallbackWidth = 1.5f;
     overlay->SetOverlayTransformAbsolute(
         ov.handle, vr::TrackingUniverseStanding, &transform);
@@ -565,8 +579,14 @@ void VROverlayManager::ApplyOverlayTransform(
         return;
     }
 
+    vr::TrackedDevicePose_t hmd_pose{};
+    const bool have_hmd_pose = GetHmdPose(hmd_pose);
+
     if (state.grab_active) {
-        const auto transform = MakeWorldFixedTransform(state);
+        auto transform = MakeWorldFixedTransform(state);
+        if (have_hmd_pose) {
+            transform = ClearNearClipFromHmd(transform, hmd_pose);
+        }
         overlay->SetOverlayTransformAbsolute(
             ov.handle, vr::TrackingUniverseStanding, &transform);
         overlay->SetOverlayWidthInMeters(ov.handle, ov.config.width_meters);
@@ -576,7 +596,10 @@ void VROverlayManager::ApplyOverlayTransform(
     }
 
     if (HandAttachIsWorldFixed(state.attach)) {
-        const auto transform = MakeWorldFixedTransform(state);
+        auto transform = MakeWorldFixedTransform(state);
+        if (have_hmd_pose) {
+            transform = ClearNearClipFromHmd(transform, hmd_pose);
+        }
         overlay->SetOverlayTransformAbsolute(
             ov.handle, vr::TrackingUniverseStanding, &transform);
         overlay->SetOverlayWidthInMeters(ov.handle, ov.config.width_meters);
@@ -597,22 +620,33 @@ void VROverlayManager::ApplyOverlayTransform(
             ApplyHeadAnchoredFallback(overlay, ov, state);
             return;
         }
-        const auto transform = HandAttachTransform(state.attach, state);
+        auto transform = HandAttachTransform(state.attach, state);
+        if (have_hmd_pose) {
+            transform = AdjustTrackedTransformForNearClip(controller, transform, hmd_pose);
+        }
         const auto attach_err = overlay->SetOverlayTransformTrackedDeviceRelative(
             ov.handle, controller, &transform);
         LogOverlayError("SetOverlayTransformTrackedDeviceRelative", attach_err);
         overlay->SetOverlayWidthInMeters(ov.handle, ov.config.width_meters);
     } else {
         if (state.has_custom_attach_transform) {
+            auto transform = state.attach_transform;
+            if (have_hmd_pose) {
+                transform = AdjustTrackedTransformForNearClip(
+                    vr::k_unTrackedDeviceIndex_Hmd, transform, hmd_pose);
+            }
             const auto attach_err = overlay->SetOverlayTransformTrackedDeviceRelative(
-                ov.handle, vr::k_unTrackedDeviceIndex_Hmd, &state.attach_transform);
+                ov.handle, vr::k_unTrackedDeviceIndex_Hmd, &transform);
             LogOverlayError("SetOverlayTransformTrackedDeviceRelative", attach_err);
         } else {
             OverlayConfig cfg = ov.config;
             cfg.pos_x = state.attach_offset_x;
             cfg.pos_y = state.attach_offset_y;
             cfg.pos_z = state.attach_offset_z;
-            const auto transform = MakeHeadAnchoredTransform(cfg);
+            auto transform = MakeHeadAnchoredTransform(cfg);
+            if (have_hmd_pose) {
+                transform = ClearNearClipFromHmd(transform, hmd_pose);
+            }
             overlay->SetOverlayTransformAbsolute(
                 ov.handle, vr::TrackingUniverseStanding, &transform);
         }
@@ -754,6 +788,70 @@ void VROverlayManager::SetWristHudVisible(bool visible) {
     } else {
         vr::VROverlay()->HideOverlay(wrist_handle_);
     }
+}
+
+void VROverlayManager::SetWristHudDisplayMode(
+    WristHudDisplayMode mode,
+    float base_width_meters) {
+    if (!available_ || wrist_handle_ == vr::k_ulOverlayHandleInvalid) {
+        return;
+    }
+    const float width = WristHudWidthMeters(base_width_meters, mode);
+    vr::VROverlay()->SetOverlayWidthInMeters(wrist_handle_, width);
+}
+
+vr::HmdMatrix34_t VROverlayManager::ClearNearClipFromHmd(
+    const vr::HmdMatrix34_t& world_transform,
+    const vr::TrackedDevicePose_t& hmd_pose) const noexcept {
+    if (!hmd_pose.bPoseIsValid) {
+        return world_transform;
+    }
+
+    float ox = 0.0f;
+    float oy = 0.0f;
+    float oz = 0.0f;
+    ExtractTranslation(world_transform, ox, oy, oz);
+
+    const auto& hmd = hmd_pose.mDeviceToAbsoluteTracking;
+    const float hx = hmd.m[0][3];
+    const float hy = hmd.m[1][3];
+    const float hz = hmd.m[2][3];
+
+    const float dx = ox - hx;
+    const float dy = oy - hy;
+    const float dz = oz - hz;
+    const float dist_sq = dx * dx + dy * dy + dz * dz;
+    const float min_dist = kDesktopNearClipMeters + kDesktopNearClipMarginMeters;
+    const float min_dist_sq = min_dist * min_dist;
+    if (dist_sq >= min_dist_sq || dist_sq < 1e-8f) {
+        return world_transform;
+    }
+
+    const float dist = std::sqrt(dist_sq);
+    const float scale = min_dist / dist;
+    auto adjusted = world_transform;
+    SetTranslation(adjusted, hx + dx * scale, hy + dy * scale, hz + dz * scale);
+    return adjusted;
+}
+
+vr::HmdMatrix34_t VROverlayManager::AdjustTrackedTransformForNearClip(
+    uint32_t device_index,
+    const vr::HmdMatrix34_t& device_to_overlay,
+    const vr::TrackedDevicePose_t& hmd_pose) const noexcept {
+    if (device_index == vr::k_unTrackedDeviceIndexInvalid) {
+        return device_to_overlay;
+    }
+
+    std::array<vr::TrackedDevicePose_t, vr::k_unMaxTrackedDeviceCount> poses{};
+    vr::VRSystem()->GetDeviceToAbsoluteTrackingPose(
+        vr::TrackingUniverseStanding, 0.0f, poses.data(), vr::k_unMaxTrackedDeviceCount);
+    if (!poses[device_index].bPoseIsValid) {
+        return device_to_overlay;
+    }
+
+    const auto world = Multiply34(poses[device_index].mDeviceToAbsoluteTracking, device_to_overlay);
+    const auto adjusted_world = ClearNearClipFromHmd(world, hmd_pose);
+    return Multiply34(InvertRigidTransform(poses[device_index].mDeviceToAbsoluteTracking), adjusted_world);
 }
 
 void VROverlayManager::UpdateWristHudTexture(ID3D12Resource* texture) {

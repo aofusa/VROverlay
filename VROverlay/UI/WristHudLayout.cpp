@@ -158,14 +158,21 @@ const HudParameterRow* FindHudParameterRow(
     return nullptr;
 }
 
+float WristHudWidthMeters(float base_width_meters, WristHudDisplayMode display_mode) noexcept {
+    if (display_mode == WristHudDisplayMode::Minimal) {
+        return base_width_meters * kWristHudMinimalWidthScale;
+    }
+    return base_width_meters;
+}
+
 bool ApplyHudParameterAtU(
     HudParameter parameter,
     float u,
     const WristHudModel& model,
     OverlayController& controller,
     size_t overlay_index,
-    bool hud_enabled,
-    bool& out_hud_enabled) noexcept {
+    WristHudDisplayMode display_mode,
+    WristHudDisplayMode& out_display_mode) noexcept {
     if (overlay_index >= controller.Count()) {
         return false;
     }
@@ -208,12 +215,50 @@ bool ApplyHudParameterAtU(
             }
             return controller.ResetOverlayPlacement(overlay_index);
         case HudParameter::HudPanel:
-            out_hud_enabled = t >= 0.5f;
-            return out_hud_enabled != hud_enabled;
+            out_display_mode = t >= 0.5f ? WristHudDisplayMode::Full : WristHudDisplayMode::Minimal;
+            return out_display_mode != display_mode;
+        case HudParameter::OpenSettings:
+            if (t < 0.5f) {
+                return false;
+            }
+            out_display_mode = WristHudDisplayMode::Full;
+            return display_mode != WristHudDisplayMode::Full;
         case HudParameter::None:
             break;
     }
     return false;
+}
+
+WristHudModel BuildMinimalWristHudModel(
+    const ClockState& clock,
+    const BatteryState& battery,
+    const OverlayController& controller,
+    size_t selected_overlay,
+    bool show_battery,
+    bool show_time) {
+    WristHudModel model;
+    if (selected_overlay >= controller.Count()) {
+        selected_overlay = 0;
+    }
+    model.selected_overlay = selected_overlay;
+
+    const auto& state = controller.State(selected_overlay);
+
+    if (show_time) {
+        AppendHudLine(model, {clock.time_hhmm});
+    }
+    if (show_battery) {
+        AppendHudLine(model, {FormatBatteryLine(battery)});
+    }
+
+    const size_t visible_line =
+        AppendHudLine(model, {state.visible ? L"WIN ON" : L"WIN OFF"});
+    const size_t settings_line = AppendHudLine(model, {L"SETTINGS"});
+
+    AddParameterRowForLine(model, HudParameter::Visible, visible_line);
+    AddParameterRowForLine(model, HudParameter::OpenSettings, settings_line);
+
+    return model;
 }
 
 WristHudModel BuildWristHudModel(
@@ -222,7 +267,7 @@ WristHudModel BuildWristHudModel(
     const OverlayController& controller,
     const std::wstring& overlay_name,
     size_t selected_overlay,
-    bool hud_enabled,
+    WristHudDisplayMode display_mode,
     bool show_battery,
     bool show_time) {
     WristHudModel model;
@@ -233,6 +278,11 @@ WristHudModel BuildWristHudModel(
     if (selected_overlay >= controller.Count()) {
         selected_overlay = 0;
     }
+    if (display_mode == WristHudDisplayMode::Minimal) {
+        return BuildMinimalWristHudModel(
+            clock, battery, controller, selected_overlay, show_battery, show_time);
+    }
+
     model.selected_overlay = selected_overlay;
 
     const auto& state = controller.State(selected_overlay);
@@ -258,7 +308,7 @@ WristHudModel BuildWristHudModel(
 
     const size_t move_line =
         AppendHudLine(model, {state.grab_active ? L"GRIPPING" : L"GRIP MOVE"});
-    const size_t hud_line = AppendHudLine(model, {hud_enabled ? L"HUD ON" : L"HUD OFF"});
+    const size_t hud_line = AppendHudLine(model, {L"HUD MIN"});
     const size_t reset_line = AppendHudLine(model, {L"RESET ALL OFF"});
     AppendHudLine(model, {L"AIM POINT TRIG SLIDE"});
 
