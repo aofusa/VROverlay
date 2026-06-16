@@ -197,6 +197,7 @@ AppConfig ConfigManager::CreateDefault() noexcept {
     desktop.pos_y = 0.0f;
     desktop.pos_z = 0.0f;
     desktop.hand_attach = HandAttachMode::RightPalm;
+    desktop.visible = true;
     cfg.overlays.push_back(desktop);
 
     return cfg;

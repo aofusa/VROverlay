@@ -8,7 +8,7 @@ void HudPointerInteraction::Reset() noexcept {
     hover_ = HudParameter::None;
     active_ = HudParameter::None;
     trigger_was_pressed_ = false;
-    last_attach_segment_ = -1;
+    last_slider_segment_ = -1;
     pointer_ = {};
 }
 
@@ -31,36 +31,14 @@ HudInteractionResult HudPointerInteraction::Update(
     if (trigger_pressed && !trigger_was_pressed_) {
         if (hover_ != HudParameter::None) {
             active_ = hover_;
-            last_attach_segment_ = -1;
+            last_slider_segment_ = -1;
         }
     }
 
     if (trigger_pressed && active_ != HudParameter::None && pointer.valid) {
         const auto* row = FindHudParameterRow(model, active_);
         if (row) {
-            if (active_ == HudParameter::Attach) {
-                const float t = NormalizeSliderU(*row, pointer.u);
-                const int segment = static_cast<int>(t * 6.0f);
-                const int clamped = segment > 5 ? 5 : segment;
-                if (clamped != last_attach_segment_) {
-                    last_attach_segment_ = clamped;
-                    bool next_hud = hud_enabled;
-                    if (ApplyHudParameterAtU(
-                            active_,
-                            pointer.u,
-                            model,
-                            controller,
-                            overlay_index,
-                            hud_enabled,
-                            next_hud)) {
-                        result.overlay_dirty = true;
-                    }
-                    if (next_hud != hud_enabled) {
-                        result.hud_enabled_changed = true;
-                        result.hud_enabled = next_hud;
-                    }
-                }
-            } else if (active_ == HudParameter::Opacity) {
+            if (active_ == HudParameter::Opacity) {
                 bool next_hud = hud_enabled;
                 if (ApplyHudParameterAtU(
                         active_,
@@ -77,20 +55,33 @@ HudInteractionResult HudPointerInteraction::Update(
                     result.hud_enabled = next_hud;
                 }
             } else {
-                bool next_hud = hud_enabled;
-                if (ApplyHudParameterAtU(
-                        active_,
-                        pointer.u,
-                        model,
-                        controller,
-                        overlay_index,
-                        hud_enabled,
-                        next_hud)) {
-                    result.overlay_dirty = true;
+                const float t = NormalizeSliderU(*row, pointer.u);
+                int segment = 0;
+                if (active_ == HudParameter::Attach) {
+                    segment = static_cast<int>(t * 6.0f);
+                    if (segment > 5) {
+                        segment = 5;
+                    }
+                } else {
+                    segment = t >= 0.5f ? 1 : 0;
                 }
-                if (next_hud != hud_enabled) {
-                    result.hud_enabled_changed = true;
-                    result.hud_enabled = next_hud;
+                if (segment != last_slider_segment_) {
+                    last_slider_segment_ = segment;
+                    bool next_hud = hud_enabled;
+                    if (ApplyHudParameterAtU(
+                            active_,
+                            pointer.u,
+                            model,
+                            controller,
+                            overlay_index,
+                            hud_enabled,
+                            next_hud)) {
+                        result.overlay_dirty = true;
+                    }
+                    if (next_hud != hud_enabled) {
+                        result.hud_enabled_changed = true;
+                        result.hud_enabled = next_hud;
+                    }
                 }
             }
         }
@@ -98,7 +89,7 @@ HudInteractionResult HudPointerInteraction::Update(
 
     if (!trigger_pressed && trigger_was_pressed_) {
         active_ = HudParameter::None;
-        last_attach_segment_ = -1;
+        last_slider_segment_ = -1;
     }
 
     trigger_was_pressed_ = trigger_pressed;

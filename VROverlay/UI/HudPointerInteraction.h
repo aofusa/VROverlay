@@ -31,7 +31,7 @@ private:
     HudParameter hover_ = HudParameter::None;
     HudParameter active_ = HudParameter::None;
     bool trigger_was_pressed_ = false;
-    int last_attach_segment_ = -1;
+    int last_slider_segment_ = -1;
     HudPointerSample pointer_{};
 };
 

@@ -279,8 +279,10 @@ bool VROverlayManager::CreateOverlays(const std::vector<OverlayConfig>& configs)
                     controller,
                     WideToUtf8(HandAttachToString(cfg.hand_attach)).c_str());
             } else {
+                OverlayRuntimeState state{.opacity = cfg.opacity};
+                ApplyHeadAnchoredFallback(overlay, ov, state);
                 log::WarnW(
-                    L"OpenVR: overlay '%s' waiting for controller",
+                    L"OpenVR: overlay '%s' using head fallback until controller is ready",
                     cfg.name.c_str());
             }
         } else {
@@ -334,6 +336,23 @@ uint32_t VROverlayManager::ControllerForAttach(HandAttachMode mode) const {
     return vr::k_unTrackedDeviceIndexInvalid;
 }
 
+void VROverlayManager::ApplyHeadAnchoredFallback(
+    vr::IVROverlay* overlay,
+    DesktopOverlay& ov,
+    const OverlayRuntimeState& state) const {
+    OverlayConfig cfg = ov.config;
+    cfg.pos_x = 0.0f;
+    cfg.pos_y = 0.0f;
+    cfg.pos_z = -1.5f;
+    const auto transform = MakeHeadAnchoredTransform(cfg);
+    constexpr float kFallbackWidth = 1.5f;
+    overlay->SetOverlayTransformAbsolute(
+        ov.handle, vr::TrackingUniverseStanding, &transform);
+    overlay->SetOverlayWidthInMeters(ov.handle, kFallbackWidth);
+    overlay->SetOverlayAlpha(ov.handle, state.opacity);
+    overlay->ShowOverlay(ov.handle);
+}
+
 void VROverlayManager::ApplyOverlayTransform(
     size_t index,
     const OverlayRuntimeState& state,
@@ -349,7 +368,6 @@ void VROverlayManager::ApplyOverlayTransform(
     ov.config.width_meters = WidthForAttachMode(state.attach);
 
     auto* overlay = vr::VROverlay();
-    overlay->SetOverlayWidthInMeters(ov.handle, ov.config.width_meters);
     if (!state.visible) {
         overlay->HideOverlay(ov.handle);
         return;
@@ -359,15 +377,29 @@ void VROverlayManager::ApplyOverlayTransform(
         const auto transform = MakeWorldFixedTransform(state);
         overlay->SetOverlayTransformAbsolute(
             ov.handle, vr::TrackingUniverseStanding, &transform);
+        overlay->SetOverlayWidthInMeters(ov.handle, ov.config.width_meters);
     } else if (HandAttachUsesLeftController(state.attach) ||
                HandAttachUsesRightController(state.attach)) {
-        const uint32_t controller =
+        uint32_t controller =
             HandAttachUsesLeftController(state.attach) ? left : right;
         if (controller == vr::k_unTrackedDeviceIndexInvalid) {
+            const uint32_t cached = HandAttachUsesLeftController(state.attach)
+                ? left_controller_
+                : right_controller_;
+            if (cached != vr::k_unTrackedDeviceIndexInvalid &&
+                vrctrl::IsConnectedController(cached)) {
+                controller = cached;
+            }
+        }
+        if (controller == vr::k_unTrackedDeviceIndexInvalid) {
+            ApplyHeadAnchoredFallback(overlay, ov, state);
             return;
         }
         const auto transform = HandAttachTransform(state.attach, state);
-        overlay->SetOverlayTransformTrackedDeviceRelative(ov.handle, controller, &transform);
+        const auto attach_err = overlay->SetOverlayTransformTrackedDeviceRelative(
+            ov.handle, controller, &transform);
+        LogOverlayError("SetOverlayTransformTrackedDeviceRelative", attach_err);
+        overlay->SetOverlayWidthInMeters(ov.handle, ov.config.width_meters);
     } else {
         OverlayConfig cfg = ov.config;
         cfg.pos_x = state.attach_offset_x;
@@ -375,6 +407,7 @@ void VROverlayManager::ApplyOverlayTransform(
         cfg.pos_z = state.attach_offset_z;
         const auto transform = MakeHeadAnchoredTransform(cfg);
         overlay->SetOverlayTransformAbsolute(ov.handle, vr::TrackingUniverseStanding, &transform);
+        overlay->SetOverlayWidthInMeters(ov.handle, ov.config.width_meters);
     }
 
     overlay->SetOverlayAlpha(ov.handle, state.opacity);

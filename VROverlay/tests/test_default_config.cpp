@@ -26,6 +26,7 @@ int test_default_config() {
         "default desktop right palm");
     failed += expect(cfg.overlays[0].pos_y == 0.0f, "default desktop pos_y");
     failed += expect(cfg.overlays[0].pos_z == 0.0f, "default desktop pos_z");
+    failed += expect(cfg.overlays[0].visible, "default desktop visible");
     failed += expect(cfg.wrist_hud.enabled, "default wrist hud enabled");
     failed += expect(!cfg.general.debug_always_show_hand_overlays, "default debug always show off");
 

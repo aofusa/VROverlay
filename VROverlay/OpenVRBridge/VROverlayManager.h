@@ -65,6 +65,10 @@ private:
         const OverlayRuntimeState& state,
         uint32_t left,
         uint32_t right);
+    void ApplyHeadAnchoredFallback(
+        vr::IVROverlay* overlay,
+        DesktopOverlay& ov,
+        const OverlayRuntimeState& state) const;
 
     D3D12Device& device_;
     std::vector<DesktopOverlay> overlays_;

@@ -90,10 +90,12 @@ void LogOverlayConfig(const vro::AppConfig& config) {
     for (size_t i = 0; i < config.overlays.size(); ++i) {
         const auto& o = config.overlays[i];
         vro::log::InfoW(
-            L"  [%zu] name=%s mode=%s opacity=%.2f",
+            L"  [%zu] name=%s mode=%s attach=%s visible=%s opacity=%.2f",
             i,
             o.name.c_str(),
             o.capture_mode == vro::CaptureMode::WGC ? L"wgc" : L"dxgi",
+            vro::HandAttachToString(o.hand_attach),
+            o.visible ? L"yes" : L"no",
             o.opacity);
     }
     vro::log::Info(
@@ -291,7 +293,7 @@ void OpenVRThreadProc(
                     latest.opacity = opacity;
                 }
                 if (pool.WaitForSlotPresentReady(latest.processed.slot, &g_running)) {
-                    if (idx >= controller.Count() || controller.State(idx).visible) {
+                    if (idx < controller.Count() && controller.State(idx).visible) {
                         ID3D12Resource* present = latest.processed.present
                             ? latest.processed.present.Get()
                             : latest.processed.texture.Get();
@@ -370,6 +372,7 @@ int RunVROverlay(HINSTANCE instance) {
     if (vr_ok) {
         vr.CreateOverlays(config.overlays);
         vr.CreateWristHud(config.wrist_hud);
+        vr.UpdateTrackingTransforms(overlay_controller);
         vr.StartEventThread();
         vro::log::Info("VR overlays created");
     } else {
