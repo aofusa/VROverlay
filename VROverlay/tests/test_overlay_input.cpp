@@ -72,6 +72,15 @@ int test_overlay_input() {
     failed += expect(
         !vro::OverlayInputHandler::DesktopGrabBeginEligible(false, 0.50f, false, 0.0f),
         "grab begin requires grip edge");
+    failed += expect(
+        vro::OverlayInputHandler::DesktopGrabPointerAimedAtOverlay(1, 1, true),
+        "grab requires overlay pointer on same device");
+    failed += expect(
+        !vro::OverlayInputHandler::DesktopGrabPointerAimedAtOverlay(1, 2, true),
+        "grab blocked when pointer is on other device");
+    failed += expect(
+        !vro::OverlayInputHandler::DesktopGrabPointerAimedAtOverlay(1, 1, false),
+        "grab blocked without overlay pointer");
 
     const std::array<int32_t, vr::k_unControllerStateAxisCount> knuckles_axes{
         vr::k_eControllerAxis_Joystick,
@@ -140,20 +149,17 @@ int test_overlay_input() {
         "trackpad tap without analog deflection blocked");
 
     failed += expect(
-        vro::OverlayInputHandler::DesktopGrabResizeArmed(true, 0.50f, 0.0f, false),
+        vro::OverlayInputHandler::DesktopGrabResizeArmed(true, 0.50f, 0.0f),
         "resize armed with firm grip");
     failed += expect(
-        !vro::OverlayInputHandler::DesktopGrabResizeArmed(true, 0.20f, 0.0f, false),
+        !vro::OverlayInputHandler::DesktopGrabResizeArmed(true, 0.20f, 0.0f),
         "resize blocked with light grip");
     failed += expect(
-        !vro::OverlayInputHandler::DesktopGrabResizeArmed(true, 0.50f, 0.75f, false),
+        !vro::OverlayInputHandler::DesktopGrabResizeArmed(true, 0.50f, 0.75f),
         "resize blocked while stick moved");
     failed += expect(
-        !vro::OverlayInputHandler::DesktopGrabResizeArmed(false, 0.50f, 0.0f, false),
+        !vro::OverlayInputHandler::DesktopGrabResizeArmed(false, 0.50f, 0.0f),
         "resize blocked without trigger");
-    failed += expect(
-        !vro::OverlayInputHandler::DesktopGrabResizeArmed(true, 0.50f, 0.0f, true),
-        "resize blocked while overlay pointer active");
 
     vr::VRControllerState_t dpad_state{};
     dpad_state.ulButtonPressed = vr::ButtonMaskFromId(vr::k_EButton_DPad_Up);

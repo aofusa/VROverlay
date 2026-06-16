@@ -91,6 +91,10 @@ public:
         float grip_value,
         bool trigger_pressed,
         float trigger_value) noexcept;
+    [[nodiscard]] static bool DesktopGrabPointerAimedAtOverlay(
+        uint32_t device,
+        uint32_t overlay_pointer_device,
+        bool overlay_pointer_valid) noexcept;
     [[nodiscard]] static int AxisIndexFromTypes(
         const std::array<int32_t, vr::k_unControllerStateAxisCount>& axis_types,
         vr::EVRControllerAxisType axis_type) noexcept;
@@ -111,8 +115,7 @@ public:
     [[nodiscard]] static bool DesktopGrabResizeArmed(
         bool trigger_pressed,
         float grip_value,
-        float stick_y,
-        bool overlay_pointer_blocks) noexcept;
+        float stick_y) noexcept;
     [[nodiscard]] bool LeftGripEngaged() const noexcept { return left_grip_engaged_; }
     [[nodiscard]] bool LeftGripWasEngaged() const noexcept { return left_grip_was_pressed_; }
 

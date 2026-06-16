@@ -287,6 +287,13 @@ bool OverlayInputHandler::DesktopGrabBeginEligible(
            trigger_value < kTriggerGrabBeginBlockThreshold;
 }
 
+bool OverlayInputHandler::DesktopGrabPointerAimedAtOverlay(
+    uint32_t device,
+    uint32_t overlay_pointer_device,
+    bool overlay_pointer_valid) noexcept {
+    return overlay_pointer_valid && device == overlay_pointer_device;
+}
+
 int OverlayInputHandler::AxisIndexFromTypes(
     const std::array<int32_t, vr::k_unControllerStateAxisCount>& axis_types,
     vr::EVRControllerAxisType axis_type) noexcept {
@@ -477,12 +484,10 @@ float OverlayInputHandler::ReadJoystickAxisY(
 bool OverlayInputHandler::DesktopGrabResizeArmed(
     bool trigger_pressed,
     float grip_value,
-    float stick_y,
-    bool overlay_pointer_blocks) noexcept {
+    float stick_y) noexcept {
     return trigger_pressed &&
            grip_value >= kGripResizeThreshold &&
-           std::fabs(stick_y) < 1e-4f &&
-           !overlay_pointer_blocks;
+           std::fabs(stick_y) < 1e-4f;
 }
 
 bool OverlayInputHandler::IsDigitalStickInput(
@@ -686,10 +691,6 @@ DesktopGrabUpdate OverlayInputHandler::UpdateDesktopGrab(
 
     auto& state = controller.MutableState(overlay_index);
 
-    const auto overlay_pointer_blocks = [&](uint32_t device) noexcept {
-        return overlay_pointer_valid && device == overlay_pointer_device;
-    };
-
     if (state.grab_active) {
         vro::ControllerInputSample active_sample{};
         const bool active_ok = PollController(state.grab_device, active_sample);
@@ -701,11 +702,7 @@ DesktopGrabUpdate OverlayInputHandler::UpdateDesktopGrab(
                     : true;
         const bool active_grip_engaged =
             active_ok && GripEngaged(active_sample.grip_value, was_active_grip_engaged);
-        const bool release_for_pointer_click =
-            active_ok &&
-            overlay_pointer_blocks(state.grab_device) &&
-            active_sample.trigger_pressed;
-        if (!active_ok || !active_grip_engaged || release_for_pointer_click) {
+        if (!active_ok || !active_grip_engaged) {
             GrabReleaseContext release{};
             vr::HmdMatrix34_t attach_pose{};
             vr::HmdMatrix34_t hmd_pose{};
@@ -747,8 +744,7 @@ DesktopGrabUpdate OverlayInputHandler::UpdateDesktopGrab(
             const bool resize_armed = DesktopGrabResizeArmed(
                 active_sample.trigger_pressed,
                 active_sample.grip_value,
-                right_stick_y,
-                overlay_pointer_blocks(state.grab_device));
+                right_stick_y);
             if (resize_armed) {
                 controller.UpdateGrabResize(
                     overlay_index,
@@ -778,7 +774,8 @@ DesktopGrabUpdate OverlayInputHandler::UpdateDesktopGrab(
     } else if (state.visible) {
         const bool right_edge =
             right_ok &&
-            !overlay_pointer_blocks(right_device) &&
+            DesktopGrabPointerAimedAtOverlay(
+                right_device, overlay_pointer_device, overlay_pointer_valid) &&
             DesktopGrabBeginEligible(
                 right_grip_engaged && !right_grip_was_pressed_,
                 right_sample.grip_value,
@@ -787,7 +784,8 @@ DesktopGrabUpdate OverlayInputHandler::UpdateDesktopGrab(
         const bool left_edge =
             left_ok &&
             !skip_left_grab_begin &&
-            !overlay_pointer_blocks(left_device) &&
+            DesktopGrabPointerAimedAtOverlay(
+                left_device, overlay_pointer_device, overlay_pointer_valid) &&
             DesktopGrabBeginEligible(
                 left_grip_engaged && !left_grip_was_pressed_,
                 left_sample.grip_value,
