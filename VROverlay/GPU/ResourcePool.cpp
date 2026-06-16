@@ -201,16 +201,29 @@ void ResourcePool::ScaleCpuBGRAToUpload(
     uint32_t src_pitch,
     uint8_t alpha,
     const std::atomic<bool>* cancel) {
-    bgra::ScaleNearest(
-        src,
-        src_width,
-        src_height,
-        src_pitch,
-        static_cast<uint8_t*>(upload_mapped_),
-        width_,
-        height_,
-        upload_row_pitch_,
-        alpha);
+    if (src_width == width_ && src_height == height_) {
+        bgra::ScaleNearest(
+            src,
+            src_width,
+            src_height,
+            src_pitch,
+            static_cast<uint8_t*>(upload_mapped_),
+            width_,
+            height_,
+            upload_row_pitch_,
+            alpha);
+    } else {
+        bgra::ScaleLinear(
+            src,
+            src_width,
+            src_height,
+            src_pitch,
+            static_cast<uint8_t*>(upload_mapped_),
+            width_,
+            height_,
+            upload_row_pitch_,
+            alpha);
+    }
     if (cancel && !cancel->load(std::memory_order_relaxed)) {
         return;
     }

@@ -16,7 +16,7 @@ class Allocation;
 
 namespace vro {
 
-inline constexpr size_t FRAME_LATENCY = 4;
+inline constexpr size_t FRAME_LATENCY = 8;
 
 struct ProcessedFrame {
     Microsoft::WRL::ComPtr<ID3D12Resource> texture;

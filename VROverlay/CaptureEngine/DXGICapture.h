@@ -1,5 +1,6 @@
 #pragma once
 
+#include "GPU/D3D11SharedBridge.h"
 #include "GPU/D3D12Device.h"
 #include "GPU/ResourcePool.h"
 #include "include/LockFreeRingBuffer.h"
@@ -22,6 +23,7 @@ struct CapturedFrame {
     uint32_t width = 0;
     uint32_t height = 0;
     uint8_t scaled_buffer = 0;
+    bool gpu_frame = false;
 };
 
 class DXGICapture {
@@ -30,9 +32,16 @@ public:
     ~DXGICapture();
 
     void SetPresentTarget(uint32_t width, uint32_t height) noexcept;
+    void SetOverlayIndex(size_t overlay_index) noexcept { overlay_index_ = overlay_index; }
 
     bool Start(uint32_t monitor_index);
     void Stop();
+
+    bool BeginFrame();
+    void FinishFrame();
+    void DiscardPendingFrame();
+    bool CopyToLocalScratch(D3D12Device& device);
+    [[nodiscard]] ID3D12Resource* LocalScratch() const noexcept;
 
     bool UploadScaledToPresent(
         ResourcePool& pool,
@@ -43,13 +52,21 @@ public:
         const std::atomic<bool>* cancel);
 
     [[nodiscard]] bool IsRunning() const noexcept { return running_.load(); }
+    [[nodiscard]] bool UsesGpuBridge() const noexcept { return use_gpu_bridge_; }
     [[nodiscard]] LockFreeRingBuffer<CapturedFrame, 8>& FrameBuffer() noexcept { return frame_ring_; }
 
 private:
+    bool CaptureFrameCpu(
+        ID3D11Texture2D* src_tex,
+        uint8_t write_idx,
+        uint64_t present_time) noexcept;
+    bool CaptureFrameGpu(ID3D11Texture2D* src_tex, uint64_t present_time) noexcept;
+    bool NeedsCpuPointerPath() const noexcept;
     void CaptureThreadProc(uint32_t monitor_index);
     void EnsureScaledBuffers();
 
     D3D12Device& device_;
+    D3D11SharedBridge bridge_;
     std::atomic<bool> running_{false};
     std::thread thread_;
     LockFreeRingBuffer<CapturedFrame, 8> frame_ring_;
@@ -64,6 +81,9 @@ private:
     uint32_t present_width_ = 0;
     uint32_t present_height_ = 0;
     uint32_t scaled_pitch_ = 0;
+    size_t overlay_index_ = 0;
+    bool use_gpu_bridge_ = false;
+    uint64_t last_present_time_ = 0;
 };
 
 }  // namespace vro

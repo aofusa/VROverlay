@@ -73,6 +73,32 @@ void DXGICapture::EnsureScaledBuffers() {
     }
 }
 
+bool DXGICapture::BeginFrame() {
+    return bridge_.BeginD3D12Access();
+}
+
+void DXGICapture::FinishFrame() {
+    bridge_.EndD3D12Access();
+}
+
+void DXGICapture::DiscardPendingFrame() {
+    bridge_.DiscardPendingFrame();
+}
+
+bool DXGICapture::CopyToLocalScratch(D3D12Device& device) {
+    return bridge_.CopySharedToLocal(device);
+}
+
+ID3D12Resource* DXGICapture::LocalScratch() const noexcept {
+    return bridge_.LocalScratch();
+}
+
+bool DXGICapture::NeedsCpuPointerPath() const noexcept {
+    float pointer_u = 0.0f;
+    float pointer_v = 0.0f;
+    return GlobalOverlayPointerStampState().Get(overlay_index_, pointer_u, pointer_v);
+}
+
 bool DXGICapture::Start(uint32_t monitor_index) {
     if (running_.exchange(true)) {
         return true;
@@ -88,6 +114,8 @@ void DXGICapture::Stop() {
     if (thread_.joinable()) {
         thread_.join();
     }
+    FinishFrame();
+    bridge_.Shutdown();
     for (auto& tex : staging_tex_) {
         tex.Reset();
     }
@@ -98,6 +126,7 @@ void DXGICapture::Stop() {
     d3d11_ctx_.Reset();
     d3d11_device_.Reset();
     frame_ring_.clear();
+    last_present_time_ = 0;
 }
 
 bool DXGICapture::UploadScaledToPresent(
@@ -135,6 +164,78 @@ bool DXGICapture::UploadScaledToPresent(
         slot,
         opacity,
         cancel);
+}
+
+bool DXGICapture::CaptureFrameCpu(
+    ID3D11Texture2D* src_tex,
+    uint8_t write_idx,
+    uint64_t present_time) noexcept {
+    d3d11_ctx_->CopyResource(work_tex_.Get(), src_tex);
+    d3d11_ctx_->CopyResource(staging_tex_[write_idx].Get(), work_tex_.Get());
+
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    const HRESULT map_hr =
+        d3d11_ctx_->Map(staging_tex_[write_idx].Get(), 0, D3D11_MAP_READ, 0, &mapped);
+    if (FAILED(map_hr)) {
+        return false;
+    }
+
+    if (capture_width_ == present_width_ && capture_height_ == present_height_) {
+        bgra::ScaleNearest(
+            static_cast<const uint8_t*>(mapped.pData),
+            capture_width_,
+            capture_height_,
+            mapped.RowPitch,
+            scaled_buffers_[write_idx].data(),
+            present_width_,
+            present_height_,
+            scaled_pitch_,
+            255);
+    } else {
+        bgra::ScaleLinear(
+            static_cast<const uint8_t*>(mapped.pData),
+            capture_width_,
+            capture_height_,
+            mapped.RowPitch,
+            scaled_buffers_[write_idx].data(),
+            present_width_,
+            present_height_,
+            scaled_pitch_,
+            255);
+    }
+    d3d11_ctx_->Unmap(staging_tex_[write_idx].Get(), 0);
+
+    CapturedFrame frame{
+        .present_time = present_time,
+        .width = present_width_,
+        .height = present_height_,
+        .scaled_buffer = write_idx,
+        .gpu_frame = false};
+    if (!frame_ring_.push(std::move(frame))) {
+        CapturedFrame discard{};
+        static_cast<void>(frame_ring_.pop(discard));
+        static_cast<void>(frame_ring_.push(std::move(frame)));
+    }
+    return true;
+}
+
+bool DXGICapture::CaptureFrameGpu(ID3D11Texture2D* src_tex, uint64_t present_time) noexcept {
+    if (!bridge_.CopyFrom(src_tex)) {
+        return false;
+    }
+
+    CapturedFrame frame{
+        .texture = bridge_.D3D12Texture(),
+        .present_time = present_time,
+        .width = capture_width_,
+        .height = capture_height_,
+        .gpu_frame = true};
+    if (!frame_ring_.push(std::move(frame))) {
+        CapturedFrame discard{};
+        static_cast<void>(frame_ring_.pop(discard));
+        static_cast<void>(frame_ring_.push(std::move(frame)));
+    }
+    return true;
 }
 
 void DXGICapture::CaptureThreadProc(uint32_t monitor_index) {
@@ -198,13 +299,19 @@ void DXGICapture::CaptureThreadProc(uint32_t monitor_index) {
     dup->GetDesc(&dup_desc);
     capture_width_ = dup_desc.ModeDesc.Width;
     capture_height_ = dup_desc.ModeDesc.Height;
+    use_gpu_bridge_ =
+        present_width_ == capture_width_ && present_height_ == capture_height_ &&
+        bridge_.EnsureSize(
+            device_, d3d11_device_.Get(), d3d11_ctx_.Get(), capture_width_, capture_height_);
+
     log::Info(
-        "DXGI capture: started %ux%u on monitor %u (present target %ux%u)",
+        "DXGI capture: started %ux%u on monitor %u (present target %ux%u, path=%s)",
         capture_width_,
         capture_height_,
         monitor_index,
         present_width_,
-        present_height_);
+        present_height_,
+        use_gpu_bridge_ ? "gpu_bridge" : "cpu_readback");
 
     if (!CreateCaptureTextures(
             d3d11_device_.Get(), capture_width_, capture_height_, work_tex_, staging_tex_)) {
@@ -213,17 +320,18 @@ void DXGICapture::CaptureThreadProc(uint32_t monitor_index) {
         return;
     }
     EnsureScaledBuffers();
-    log::Info("DXGI capture: using D3D11 staging readback path");
 
     uint64_t frames_copied = 0;
     uint64_t frames_failed = 0;
     uint64_t frames_map_failed = 0;
+    uint64_t frames_deduped = 0;
 
     while (running_.load(std::memory_order_relaxed)) {
         DXGI_OUTDUPL_FRAME_INFO fi{};
         Microsoft::WRL::ComPtr<IDXGIResource> res;
-        const HRESULT hr = dup->AcquireNextFrame(16, &fi, &res);
+        const HRESULT hr = dup->AcquireNextFrame(8, &fi, &res);
         if (hr == DXGI_ERROR_WAIT_TIMEOUT) {
+            Sleep(1);
             continue;
         }
         if (hr == DXGI_ERROR_ACCESS_LOST) {
@@ -254,50 +362,36 @@ void DXGICapture::CaptureThreadProc(uint32_t monitor_index) {
             continue;
         }
 
-        const uint8_t write_idx = staging_write_idx_;
-        d3d11_ctx_->CopyResource(work_tex_.Get(), src_tex.Get());
-        d3d11_ctx_->CopyResource(staging_tex_[write_idx].Get(), work_tex_.Get());
-        d3d11_ctx_->Flush();
-
-        D3D11_MAPPED_SUBRESOURCE mapped{};
-        const HRESULT map_hr =
-            d3d11_ctx_->Map(staging_tex_[write_idx].Get(), 0, D3D11_MAP_READ, 0, &mapped);
-        if (FAILED(map_hr)) {
-            ++frames_map_failed;
-            if (frames_map_failed == 1) {
-                log::Warn("DXGI capture: staging map failed (0x%08lX)", map_hr);
-            }
+        const uint64_t present_time = static_cast<uint64_t>(fi.LastPresentTime.QuadPart);
+        if (present_time != 0 && present_time == last_present_time_) {
+            ++frames_deduped;
             dup->ReleaseFrame();
-            staging_write_idx_ = static_cast<uint8_t>((staging_write_idx_ + 1) % kDxgiStagingBufferCount);
             continue;
         }
+        last_present_time_ = present_time;
 
-        bgra::ScaleNearest(
-            static_cast<const uint8_t*>(mapped.pData),
-            capture_width_,
-            capture_height_,
-            mapped.RowPitch,
-            scaled_buffers_[write_idx].data(),
-            present_width_,
-            present_height_,
-            scaled_pitch_,
-            255);
-        d3d11_ctx_->Unmap(staging_tex_[write_idx].Get(), 0);
-        staging_write_idx_ = static_cast<uint8_t>((staging_write_idx_ + 1) % kDxgiStagingBufferCount);
-
-        CapturedFrame frame{
-            .present_time = static_cast<uint64_t>(fi.LastPresentTime.QuadPart),
-            .width = present_width_,
-            .height = present_height_,
-            .scaled_buffer = write_idx};
-        if (!frame_ring_.push(std::move(frame))) {
-            CapturedFrame discard{};
-            static_cast<void>(frame_ring_.pop(discard));
-            static_cast<void>(frame_ring_.push(std::move(frame)));
+        const bool use_cpu_this_frame = !use_gpu_bridge_ || NeedsCpuPointerPath();
+        bool captured = false;
+        if (use_cpu_this_frame) {
+            const uint8_t write_idx = staging_write_idx_;
+            captured = CaptureFrameCpu(src_tex.Get(), write_idx, present_time);
+            if (captured) {
+                staging_write_idx_ =
+                    static_cast<uint8_t>((staging_write_idx_ + 1) % kDxgiStagingBufferCount);
+            } else {
+                ++frames_map_failed;
+            }
+        } else {
+            captured = CaptureFrameGpu(src_tex.Get(), present_time);
         }
-        ++frames_copied;
-        if (frames_copied == 1) {
-            log::Info("DXGI capture: first frame staged for readback");
+
+        if (captured) {
+            ++frames_copied;
+            if (frames_copied == 1) {
+                log::Info(
+                    "DXGI capture: first frame ready (%s)",
+                    use_cpu_this_frame ? "cpu_readback" : "gpu_bridge");
+            }
         }
 
         dup->ReleaseFrame();
@@ -305,6 +399,8 @@ void DXGICapture::CaptureThreadProc(uint32_t monitor_index) {
 
     if (frames_copied == 0) {
         log::Warn("DXGI capture: thread exiting with zero successful frames");
+    } else if (frames_deduped > 0) {
+        log::Info("DXGI capture: deduplicated %llu duplicate desktop presents", frames_deduped);
     }
 }
 

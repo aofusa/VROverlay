@@ -9,6 +9,7 @@ namespace {
 
 struct BridgeAccessGuard {
     WGCCapture* wgc = nullptr;
+    DXGICapture* dxgi = nullptr;
     bool active = false;
 
     ~BridgeAccessGuard() {
@@ -22,6 +23,9 @@ struct BridgeAccessGuard {
         active = false;
         if (wgc) {
             wgc->FinishFrame();
+        }
+        if (dxgi) {
+            dxgi->FinishFrame();
         }
     }
 };
@@ -54,13 +58,15 @@ bool CaptureRouter::Configure(const std::vector<OverlayConfig>& configs) {
     overlays_.clear();
     overlays_.reserve(configs.size());
 
-    for (const auto& cfg : configs) {
+    for (size_t i = 0; i < configs.size(); ++i) {
+        const auto& cfg = configs[i];
         OverlayInstance inst{.config = cfg, .opacity = cfg.opacity};
         if (cfg.capture_mode == CaptureMode::WGC) {
             inst.wgc = std::make_unique<WGCCapture>(device_);
         } else {
             auto dxgi = std::make_unique<DXGICapture>(device_);
             dxgi->SetPresentTarget(pool_.Width(), pool_.Height());
+            dxgi->SetOverlayIndex(i);
             inst.dxgi = std::move(dxgi);
         }
         overlays_.push_back(std::move(inst));
@@ -169,13 +175,41 @@ void CaptureRouter::RenderThreadProc() {
 
             bool uploaded = false;
             if (o.dxgi) {
-                uploaded = o.dxgi->UploadScaledToPresent(
-                    pool_,
-                    slot.slot,
-                    captured.scaled_buffer,
-                    i,
-                    o.opacity,
-                    &running_);
+                if (captured.gpu_frame && captured.texture) {
+                    BridgeAccessGuard bridge{};
+                    if (!o.dxgi->BeginFrame()) {
+                        o.dxgi->DiscardPendingFrame();
+                        pool_.ReleaseSlot(slot.slot);
+                        continue;
+                    }
+                    bridge.dxgi = o.dxgi.get();
+                    bridge.active = true;
+
+                    if (!o.dxgi->CopyToLocalScratch(device_)) {
+                        pool_.ReleaseSlot(slot.slot);
+                        continue;
+                    }
+                    bridge.Release();
+
+                    if (!transparency_.Process(
+                            o.dxgi->LocalScratch(),
+                            slot.texture.Get(),
+                            o.opacity,
+                            captured.width,
+                            captured.height)) {
+                        pool_.ReleaseSlot(slot.slot);
+                        continue;
+                    }
+                    uploaded = pool_.FinalizeSlotForPresent(slot.slot);
+                } else {
+                    uploaded = o.dxgi->UploadScaledToPresent(
+                        pool_,
+                        slot.slot,
+                        captured.scaled_buffer,
+                        i,
+                        o.opacity,
+                        &running_);
+                }
             } else if (o.wgc) {
                 BridgeAccessGuard bridge{};
                 if (!o.wgc->BeginFrame()) {
@@ -231,7 +265,7 @@ void CaptureRouter::RenderThreadProc() {
             break;
         }
         if (!any) {
-            Sleep(1);
+            Sleep(0);
         }
     }
 }

@@ -166,7 +166,7 @@ void WGCCapture::CaptureThreadProc(std::wstring window_title) {
     while (running_.load(std::memory_order_relaxed)) {
         const auto frame = pool.TryGetNextFrame();
         if (!frame) {
-            Sleep(1);
+            Sleep(0);
             continue;
         }
 
