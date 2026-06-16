@@ -40,14 +40,32 @@ vr::HmdMatrix34_t MakeRightHandDorsalTransform() noexcept {
 
 vr::HmdMatrix34_t MakeLeftHandDorsalTransform() noexcept {
     vr::HmdMatrix34_t hand{};
-    hand.m[0][2] = -1.0f;
-    hand.m[1][1] = 1.0f;
-    hand.m[2][0] = -1.0f;
-    hand.m[2][3] = -0.03f;
+    hand.m[0][0] = 1.0f;
+    hand.m[1][1] = 0.0f;
+    hand.m[1][2] = -1.0f;
+    hand.m[2][1] = 1.0f;
+    hand.m[2][2] = 0.0f;
+    hand.m[0][3] = 0.0f;
+    hand.m[1][3] = -0.06f;
+    hand.m[2][3] = 0.03f;
     return hand;
 }
 
 }  // namespace
+
+vr::HmdMatrix34_t MakeHmdFacingTransform(
+    const vr::HmdMatrix34_t& hmd,
+    float forward_distance) noexcept {
+    vr::HmdMatrix34_t out = hmd;
+    const float forward_x = -hmd.m[0][2];
+    const float forward_y = -hmd.m[1][2];
+    const float forward_z = -hmd.m[2][2];
+    const float distance = forward_distance > 0.1f ? forward_distance : 1.5f;
+    out.m[0][3] = hmd.m[0][3] + forward_x * distance;
+    out.m[1][3] = hmd.m[1][3] + forward_y * distance;
+    out.m[2][3] = hmd.m[2][3] + forward_z * distance;
+    return out;
+}
 
 vr::HmdMatrix34_t HandAttachBaseTransform(HandAttachMode mode) noexcept {
     switch (mode) {

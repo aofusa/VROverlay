@@ -89,6 +89,38 @@ bool QueryMonitorSize(
     return out_width > 0 && out_height > 0;
 }
 
+bool QueryMonitorDesktopRect(
+    uint32_t monitor_index,
+    MonitorDesktopRect& out_rect) noexcept {
+    out_rect = {};
+    uint32_t width = 0;
+    uint32_t height = 0;
+    if (!QueryMonitorSize(monitor_index, width, height)) {
+        return false;
+    }
+
+    const auto adapter = FindPrimaryAdapter();
+    if (!adapter) {
+        return false;
+    }
+
+    Microsoft::WRL::ComPtr<IDXGIOutput> output;
+    if (FAILED(adapter->EnumOutputs(monitor_index, &output))) {
+        return false;
+    }
+
+    DXGI_OUTPUT_DESC desc{};
+    if (FAILED(output->GetDesc(&desc))) {
+        return false;
+    }
+
+    out_rect.left = desc.DesktopCoordinates.left;
+    out_rect.top = desc.DesktopCoordinates.top;
+    out_rect.width = static_cast<int32_t>(width);
+    out_rect.height = static_cast<int32_t>(height);
+    return out_rect.width > 0 && out_rect.height > 0;
+}
+
 bool QueryDuplicationSize(
     uint32_t monitor_index,
     uint32_t& out_width,

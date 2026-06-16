@@ -14,7 +14,7 @@ namespace {
 constexpr float kWristHudTextureAspect = 512.0f / 256.0f;
 constexpr float kGripPressThreshold = 0.04f;
 constexpr float kGripReleaseThreshold = 0.02f;
-constexpr float kGripGrabBeginThreshold = 0.45f;
+constexpr float kGripGrabBeginThreshold = 0.05f;
 constexpr float kGripResizeThreshold = 0.45f;
 constexpr float kTriggerPressThreshold = 0.35f;
 constexpr float kStickDeadzone = 0.12f;

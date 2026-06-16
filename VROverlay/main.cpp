@@ -11,6 +11,7 @@
 #include "OpenVRBridge/VROverlayManager.h"
 #include "SystemMonitor/BatteryPoller.h"
 #include "SystemMonitor/ClockReader.h"
+#include "Input/DesktopMouseControl.h"
 #include "UI/HudPointerInteraction.h"
 #include "UI/OverlayPointerStamp.h"
 #include "UI/SystemTray.h"
@@ -256,9 +257,11 @@ void OpenVRThreadProc(
 
     vro::OverlayInputHandler input;
     vro::HudPointerInteraction hud_interaction;
+    vro::DesktopMouseControl desktop_mouse;
     bool left_grip_was_pressed = false;
     vro::HudPointerVisual hud_visual;
     auto last_hud_tick = GetTickCount64();
+    size_t desktop_mouse_overlay = SIZE_MAX;
 
     while (g_running.load()) {
         if (vr.IsAvailable()) {
@@ -302,8 +305,8 @@ void OpenVRThreadProc(
             const size_t desktop_index = hud_model.selected_overlay;
             if (desktop_index < controller.Count()) {
                 const auto& desktop_state = controller.State(desktop_index);
+                uint32_t aim_device = vr::k_unTrackedDeviceIndexInvalid;
                 if (desktop_state.visible && !desktop_state.grab_active) {
-                    uint32_t aim_device = vr::k_unTrackedDeviceIndexInvalid;
                     const float desktop_aspect =
                         pool.Width() / static_cast<float>(pool.Height());
                     static_cast<void>(input.RaycastOverlayPointerBest(
@@ -314,14 +317,38 @@ void OpenVRThreadProc(
                         desktop_pointer,
                         aim_device));
                 }
+
+                if (desktop_index != desktop_mouse_overlay) {
+                    desktop_mouse_overlay = desktop_index;
+                    vro::MonitorDesktopRect monitor_rect{};
+                    if (desktop_index < config.overlays.size() &&
+                        vro::QueryMonitorDesktopRect(
+                            config.overlays[desktop_index].monitor_index,
+                            monitor_rect)) {
+                        desktop_mouse.SetMonitorRect(monitor_rect);
+                    }
+                }
+
                 if (desktop_pointer.valid) {
                     vro::GlobalOverlayPointerStampState().Set(
                         desktop_index,
                         true,
                         desktop_pointer.u,
                         desktop_pointer.v);
+
+                    bool trigger_pressed = false;
+                    vro::ControllerInputSample aim_sample{};
+                    if (aim_device != vr::k_unTrackedDeviceIndexInvalid &&
+                        input.PollController(aim_device, aim_sample)) {
+                        trigger_pressed = aim_sample.trigger_pressed;
+                    }
+                    desktop_mouse.UpdatePointer(
+                        desktop_pointer.u,
+                        desktop_pointer.v,
+                        trigger_pressed);
                 } else {
                     vro::GlobalOverlayPointerStampState().Clear(desktop_index);
+                    desktop_mouse.ResetPointer();
                 }
             }
 

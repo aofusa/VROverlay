@@ -29,6 +29,7 @@ struct OverlayRuntimeState {
     vr::HmdMatrix34_t world_transform{};
     bool has_custom_world = false;
     bool has_world_rotation = false;
+    bool align_world_to_hmd_pending = false;
     bool grab_active = false;
     uint32_t grab_device = vr::k_unTrackedDeviceIndexInvalid;
     vr::HmdMatrix34_t grab_relative{};
@@ -64,9 +65,9 @@ public:
     void SyncToConfig(size_t index, OverlayConfig& config) const noexcept;
 
     static void ApplyAttachPlacementDefaults(OverlayRuntimeState& state) noexcept;
+    static void SyncWorldTranslation(OverlayRuntimeState& state) noexcept;
 
 private:
-    void SyncWorldTranslation(OverlayRuntimeState& state) noexcept;
 
     std::vector<OverlayRuntimeState> states_;
 };

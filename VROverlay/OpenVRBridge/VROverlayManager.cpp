@@ -57,7 +57,7 @@ constexpr float kDesktopNearClipMarginMeters = 0.005f;
 }  // namespace
 
 VROverlayManager::VROverlayManager(D3D12Device& device) : device_(device) {
-    wrist_transform_ = HandAttachBaseTransform(HandAttachMode::LeftPalm);
+    wrist_transform_ = HandAttachBaseTransform(HandAttachMode::LeftDorsal);
 }
 
 VROverlayManager::~VROverlayManager() {
@@ -657,9 +657,26 @@ void VROverlayManager::ApplyOverlayTransform(
     overlay->ShowOverlay(ov.handle);
 }
 
-void VROverlayManager::UpdateTrackingTransforms(const OverlayController& controller) {
+void VROverlayManager::UpdateTrackingTransforms(OverlayController& controller) {
     if (!available_) {
         return;
+    }
+
+    vr::TrackedDevicePose_t hmd_pose{};
+    const bool have_hmd_pose = GetHmdPose(hmd_pose);
+    if (have_hmd_pose) {
+        for (size_t i = 0; i < controller.Count(); ++i) {
+            auto& state = controller.MutableState(i);
+            if (!HandAttachIsWorldFixed(state.attach) || !state.align_world_to_hmd_pending) {
+                continue;
+            }
+            state.world_transform = MakeHmdFacingTransform(
+                hmd_pose.mDeviceToAbsoluteTracking,
+                1.5f);
+            state.has_world_rotation = true;
+            state.align_world_to_hmd_pending = false;
+            OverlayController::SyncWorldTranslation(state);
+        }
     }
 
     auto* overlay = vr::VROverlay();

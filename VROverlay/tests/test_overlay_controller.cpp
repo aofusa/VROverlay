@@ -92,6 +92,12 @@ int test_overlay_controller() {
         controller.State(0).attach == vro::HandAttachMode::RightDorsal,
         "cycle from right palm to right dorsal");
 
+    auto& world_state = controller.MutableState(0);
+    world_state.attach = vro::HandAttachMode::WorldFixed;
+    vro::OverlayController::ApplyAttachPlacementDefaults(world_state);
+    failed += expect(world_state.align_world_to_hmd_pending, "world attach pending hmd facing");
+    failed += expect(!world_state.has_world_rotation, "world attach waits for hmd pose");
+
     controller.MutableState(0).attach = vro::HandAttachMode::RightPalm;
     vro::OverlayController::ApplyAttachPlacementDefaults(controller.MutableState(0));
     controller.CycleAttachMode(0);

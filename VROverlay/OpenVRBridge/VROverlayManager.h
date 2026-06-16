@@ -36,7 +36,7 @@ public:
     void UpdateWristHudTexture(ID3D12Resource* texture);
     void SetWristHudVisible(bool visible);
     void SetWristHudDisplayMode(WristHudDisplayMode mode, float base_width_meters);
-    void UpdateTrackingTransforms(const OverlayController& controller);
+    void UpdateTrackingTransforms(OverlayController& controller);
     void ApplyGrabTransform(size_t index, const OverlayRuntimeState& state);
 
     [[nodiscard]] bool TryGetOverlayWorldTransform(

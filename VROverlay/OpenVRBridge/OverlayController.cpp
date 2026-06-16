@@ -66,11 +66,7 @@ void ResetPlacementDefaults(OverlayRuntimeState& state) noexcept {
                 TranslationTransform(state.world_x, state.world_y, state.world_z);
             break;
         case HandAttachMode::WorldFixed:
-            state.world_x = 0.0f;
-            state.world_y = 1.2f;
-            state.world_z = -1.5f;
-            state.world_transform =
-                TranslationTransform(state.world_x, state.world_y, state.world_z);
+            state.align_world_to_hmd_pending = true;
             state.has_custom_world = true;
             state.has_world_rotation = false;
             break;
@@ -103,13 +99,8 @@ void OverlayController::ApplyAttachPlacementDefaults(OverlayRuntimeState& state)
             state.attach_offset_z = -1.5f;
             break;
         case HandAttachMode::WorldFixed:
-            if (!state.has_custom_world) {
-                state.world_x = 0.0f;
-                state.world_y = 1.2f;
-                state.world_z = -1.5f;
-                state.world_transform = TranslationTransform(state.world_x, state.world_y, state.world_z);
-                state.has_world_rotation = false;
-            }
+            state.align_world_to_hmd_pending = true;
+            state.has_world_rotation = false;
             state.has_custom_world = true;
             break;
         case HandAttachMode::RightPalm:
