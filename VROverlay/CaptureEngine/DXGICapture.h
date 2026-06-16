@@ -83,7 +83,6 @@ private:
     uint32_t scaled_pitch_ = 0;
     size_t overlay_index_ = 0;
     bool use_gpu_bridge_ = false;
-    uint64_t last_present_time_ = 0;
 };
 
 }  // namespace vro

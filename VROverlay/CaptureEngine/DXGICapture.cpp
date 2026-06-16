@@ -126,7 +126,6 @@ void DXGICapture::Stop() {
     d3d11_ctx_.Reset();
     d3d11_device_.Reset();
     frame_ring_.clear();
-    last_present_time_ = 0;
 }
 
 bool DXGICapture::UploadScaledToPresent(
@@ -324,7 +323,6 @@ void DXGICapture::CaptureThreadProc(uint32_t monitor_index) {
     uint64_t frames_copied = 0;
     uint64_t frames_failed = 0;
     uint64_t frames_map_failed = 0;
-    uint64_t frames_deduped = 0;
 
     while (running_.load(std::memory_order_relaxed)) {
         DXGI_OUTDUPL_FRAME_INFO fi{};
@@ -363,12 +361,6 @@ void DXGICapture::CaptureThreadProc(uint32_t monitor_index) {
         }
 
         const uint64_t present_time = static_cast<uint64_t>(fi.LastPresentTime.QuadPart);
-        if (present_time != 0 && present_time == last_present_time_) {
-            ++frames_deduped;
-            dup->ReleaseFrame();
-            continue;
-        }
-        last_present_time_ = present_time;
 
         const bool use_cpu_this_frame = !use_gpu_bridge_ || NeedsCpuPointerPath();
         bool captured = false;
@@ -399,8 +391,6 @@ void DXGICapture::CaptureThreadProc(uint32_t monitor_index) {
 
     if (frames_copied == 0) {
         log::Warn("DXGI capture: thread exiting with zero successful frames");
-    } else if (frames_deduped > 0) {
-        log::Info("DXGI capture: deduplicated %llu duplicate desktop presents", frames_deduped);
     }
 }
 

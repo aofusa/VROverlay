@@ -223,7 +223,11 @@ void D3D11SharedBridge::EndD3D12Access() {
 }
 
 void D3D11SharedBridge::DiscardPendingFrame() {
-    if (!mutex_ || d3d12_acquired_) {
+    if (d3d12_acquired_) {
+        EndD3D12Access();
+        return;
+    }
+    if (!mutex_) {
         return;
     }
     const HRESULT acquire = mutex_->AcquireSync(1, INFINITE);
