@@ -6,6 +6,7 @@
 namespace vro {
 
 [[nodiscard]] vr::HmdMatrix34_t HandAttachBaseTransform(HandAttachMode mode) noexcept;
+[[nodiscard]] vr::HmdMatrix34_t MakeLeftWristHudTransform() noexcept;
 [[nodiscard]] vr::HmdMatrix34_t MakeHmdFacingTransform(
     const vr::HmdMatrix34_t& hmd,
     float forward_distance = 1.5f) noexcept;

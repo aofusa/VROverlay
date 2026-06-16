@@ -43,13 +43,27 @@ vr::HmdMatrix34_t MakeLeftHandDorsalTransform() noexcept {
     hand.m[0][2] = -1.0f;
     hand.m[1][1] = 1.0f;
     hand.m[2][0] = -1.0f;
-    hand.m[0][3] = -0.04f;
-    hand.m[1][3] = 0.02f;
-    hand.m[2][3] = -0.05f;
+    hand.m[2][3] = -0.03f;
+    return hand;
+}
+
+vr::HmdMatrix34_t BuildLeftWristHudTransform() noexcept {
+    const auto palm = MakeLeftWristTransform();
+    vr::HmdMatrix34_t hand{};
+    hand.m[0][2] = -1.0f;
+    hand.m[1][1] = 1.0f;
+    hand.m[2][0] = -1.0f;
+    hand.m[0][3] = -palm.m[0][3];
+    hand.m[1][3] = palm.m[1][3];
+    hand.m[2][3] = palm.m[2][3];
     return hand;
 }
 
 }  // namespace
+
+vr::HmdMatrix34_t MakeLeftWristHudTransform() noexcept {
+    return BuildLeftWristHudTransform();
+}
 
 vr::HmdMatrix34_t MakeHmdFacingTransform(
     const vr::HmdMatrix34_t& hmd,

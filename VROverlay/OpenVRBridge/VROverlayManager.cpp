@@ -57,7 +57,7 @@ constexpr float kDesktopNearClipMarginMeters = 0.005f;
 }  // namespace
 
 VROverlayManager::VROverlayManager(D3D12Device& device) : device_(device) {
-    wrist_transform_ = HandAttachBaseTransform(HandAttachMode::LeftDorsal);
+    wrist_transform_ = MakeLeftWristHudTransform();
 }
 
 VROverlayManager::~VROverlayManager() {
