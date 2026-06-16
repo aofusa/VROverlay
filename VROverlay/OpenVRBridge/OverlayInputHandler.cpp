@@ -1,10 +1,12 @@
 #include "OpenVRBridge/OverlayInputHandler.h"
 #include "Config/OverlayAttach.h"
 #include "OpenVRBridge/TransformMath.h"
+#include "include/ConsoleLog.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 
 namespace vro {
 namespace {
@@ -280,31 +282,110 @@ bool OverlayInputHandler::DesktopGrabBeginEligible(
     return grip_edge && grip_value >= kGripGrabBeginThreshold && !trigger_pressed;
 }
 
-int OverlayInputHandler::JoystickAxisIndexFromTypes(
-    const std::array<int32_t, vr::k_unControllerStateAxisCount>& axis_types) noexcept {
+int OverlayInputHandler::AxisIndexFromTypes(
+    const std::array<int32_t, vr::k_unControllerStateAxisCount>& axis_types,
+    vr::EVRControllerAxisType axis_type) noexcept {
     for (uint32_t axis = 0; axis < vr::k_unControllerStateAxisCount; ++axis) {
-        if (axis_types[axis] == vr::k_eControllerAxis_Joystick) {
+        if (axis_types[axis] == axis_type) {
             return static_cast<int>(axis);
         }
     }
     return -1;
 }
 
-int ResolveJoystickAxisIndex(uint32_t device_index) noexcept {
-    static std::array<int, vr::k_unMaxTrackedDeviceCount> cache{};
-    static std::array<bool, vr::k_unMaxTrackedDeviceCount> cache_valid{};
+int OverlayInputHandler::JoystickAxisIndexFromTypes(
+    const std::array<int32_t, vr::k_unControllerStateAxisCount>& axis_types) noexcept {
+    return AxisIndexFromTypes(axis_types, vr::k_eControllerAxis_Joystick);
+}
 
-    if (device_index >= cache.size()) {
+int OverlayInputHandler::TriggerAxisIndexFromTypes(
+    const std::array<int32_t, vr::k_unControllerStateAxisCount>& axis_types) noexcept {
+    return AxisIndexFromTypes(axis_types, vr::k_eControllerAxis_Trigger);
+}
+
+bool ControllerTypeHasThumbstick(const char* controller_type) noexcept {
+    if (controller_type == nullptr || controller_type[0] == '\0') {
+        return false;
+    }
+    static constexpr const char* kThumbstickControllers[] = {
+        "knuckles",
+        "knuckles_ev1",
+        "oculus_touch",
+        "holographic_controller",
+        "vive_cosmos_controller",
+        "pico_controller",
+        "khr_controller",
+    };
+    for (const char* known : kThumbstickControllers) {
+        if (std::strcmp(controller_type, known) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool AxisTypesLookReady(
+    const std::array<int32_t, vr::k_unControllerStateAxisCount>& axis_types) noexcept {
+    for (const int32_t axis_type : axis_types) {
+        if (axis_type != vr::k_eControllerAxis_None) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int JoystickAxisFallback(
+    const std::array<int32_t, vr::k_unControllerStateAxisCount>& axis_types,
+    const char* controller_type) noexcept {
+    if (!ControllerTypeHasThumbstick(controller_type)) {
         return -1;
     }
-    if (cache_valid[device_index]) {
-        return cache[device_index];
+    if (axis_types[0] == vr::k_eControllerAxis_Joystick) {
+        return 0;
+    }
+    if (axis_types[0] != vr::k_eControllerAxis_TrackPad &&
+        axis_types[0] != vr::k_eControllerAxis_Trigger) {
+        return 0;
+    }
+    return -1;
+}
+
+int TriggerAxisFallback(const char* controller_type) noexcept {
+    if (ControllerTypeHasThumbstick(controller_type) ||
+        (controller_type != nullptr && std::strcmp(controller_type, "vive_controller") == 0)) {
+        return 1;
+    }
+    return 0;
+}
+
+struct LegacyControllerAxisLayout {
+    int joystick = -1;
+    int trigger = -1;
+    bool resolved = false;
+    bool logged = false;
+};
+
+LegacyControllerAxisLayout& AxisLayoutForDevice(uint32_t device_index) noexcept {
+    static std::array<LegacyControllerAxisLayout, vr::k_unMaxTrackedDeviceCount> layouts{};
+    return layouts[device_index];
+}
+
+const LegacyControllerAxisLayout& ResolveLegacyControllerAxisLayout(
+    uint32_t device_index) noexcept {
+    static const LegacyControllerAxisLayout kEmpty{};
+    if (device_index >= vr::k_unMaxTrackedDeviceCount) {
+        return kEmpty;
+    }
+
+    auto& layout = AxisLayoutForDevice(device_index);
+    if (layout.resolved) {
+        return layout;
     }
 
     auto* system = vr::VRSystem();
     if (!system || device_index == vr::k_unTrackedDeviceIndexInvalid ||
         !system->IsTrackedDeviceConnected(device_index)) {
-        return -1;
+        return kEmpty;
     }
 
     std::array<int32_t, vr::k_unControllerStateAxisCount> axis_types{};
@@ -316,18 +397,62 @@ int ResolveJoystickAxisIndex(uint32_t device_index) noexcept {
             nullptr);
     }
 
-    const int resolved = OverlayInputHandler::JoystickAxisIndexFromTypes(axis_types);
-    cache[device_index] = resolved;
-    cache_valid[device_index] = true;
-    return resolved;
+    char controller_type[128]{};
+    const uint32_t type_len = system->GetStringTrackedDeviceProperty(
+        device_index,
+        vr::Prop_ControllerType_String,
+        controller_type,
+        sizeof(controller_type));
+    const char* type_ptr = type_len > 0 ? controller_type : "";
+    if (!AxisTypesLookReady(axis_types) && type_ptr[0] == '\0') {
+        return kEmpty;
+    }
+
+    layout.joystick = OverlayInputHandler::JoystickAxisIndexFromTypes(axis_types);
+    if (layout.joystick < 0) {
+        layout.joystick = JoystickAxisFallback(axis_types, type_ptr);
+    }
+
+    layout.trigger = OverlayInputHandler::TriggerAxisIndexFromTypes(axis_types);
+    if (layout.trigger < 0) {
+        layout.trigger = TriggerAxisFallback(type_ptr);
+    }
+
+    layout.resolved = true;
+    if (!layout.logged) {
+        layout.logged = true;
+        log::Info(
+            "OpenVR: controller %u type=%s joystick_axis=%d trigger_axis=%d "
+            "axis_types=[%d,%d,%d,%d,%d]",
+            device_index,
+            type_ptr[0] != '\0' ? type_ptr : "unknown",
+            layout.joystick,
+            layout.trigger,
+            axis_types[0],
+            axis_types[1],
+            axis_types[2],
+            axis_types[3],
+            axis_types[4]);
+    }
+    return layout;
 }
 
-float ReadJoystickY(uint32_t device_index, const vr::VRControllerState_t& state) noexcept {
-    const int axis_index = ResolveJoystickAxisIndex(device_index);
-    if (axis_index < 0) {
+float ReadJoystickY(
+    const LegacyControllerAxisLayout& layout,
+    const vr::VRControllerState_t& state) noexcept {
+    if (layout.joystick < 0) {
         return 0.0f;
     }
-    return state.rAxis[axis_index].y;
+    return state.rAxis[layout.joystick].y;
+}
+
+float ReadTriggerValue(
+    const LegacyControllerAxisLayout& layout,
+    const vr::VRControllerState_t& state) noexcept {
+    if (layout.trigger < 0) {
+        return 0.0f;
+    }
+    return state.rAxis[layout.trigger].x;
 }
 
 float ReadGripValue(const vr::VRControllerState_t& state) noexcept {
@@ -363,9 +488,10 @@ bool OverlayInputHandler::PollController(
     vr::VRSystem()->GetDeviceToAbsoluteTrackingPose(
         vr::TrackingUniverseStanding, 0.0f, poses.data(), vr::k_unMaxTrackedDeviceCount);
 
-    out.trigger_value = state.rAxis[0].x;
+    const auto& axis_layout = ResolveLegacyControllerAxisLayout(device_index);
+    out.trigger_value = ReadTriggerValue(axis_layout, state);
     out.grip_value = ReadGripValue(state);
-    out.joystick_y = ReadJoystickY(device_index, state);
+    out.joystick_y = ReadJoystickY(axis_layout, state);
     out.trigger_pressed =
         out.trigger_value >= kTriggerPressThreshold ||
         (state.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Trigger)) != 0;
@@ -534,9 +660,15 @@ DesktopGrabUpdate OverlayInputHandler::UpdateDesktopGrab(
             update.action = DesktopGrabAction::Ended;
         } else if (active_sample.pose_valid) {
             const float width_before = controller.State(overlay_index).width_meters;
+            float right_stick_y = 0.0f;
+            if (right_device != vr::k_unTrackedDeviceIndexInvalid) {
+                ControllerInputSample right_stick_sample{};
+                if (PollController(right_device, right_stick_sample)) {
+                    right_stick_y = ApplyStickDeadzone(right_stick_sample.joystick_y);
+                }
+            }
             const bool resize_armed =
-                active_sample.grip_value >= kGripResizeThreshold &&
-                active_sample.trigger_pressed;
+                active_sample.trigger_pressed && right_stick_y == 0.0f;
             if (resize_armed) {
                 controller.UpdateGrabResize(
                     overlay_index,
@@ -549,16 +681,10 @@ DesktopGrabUpdate OverlayInputHandler::UpdateDesktopGrab(
                     false);
                 controller.UpdateGrabTransform(overlay_index, active_sample.pose_matrix);
 
-                if (right_device != vr::k_unTrackedDeviceIndexInvalid) {
-                    ControllerInputSample right_stick_sample{};
-                    if (PollController(right_device, right_stick_sample)) {
-                        const float stick_y = ApplyStickDeadzone(right_stick_sample.joystick_y);
-                        if (stick_y != 0.0f) {
-                            controller.NudgeGrabDepth(
-                                overlay_index,
-                                -stick_y * kGrabDepthSpeed);
-                        }
-                    }
+                if (right_stick_y != 0.0f) {
+                    controller.NudgeGrabDepth(
+                        overlay_index,
+                        -right_stick_y * kGrabDepthSpeed);
                 }
             }
 

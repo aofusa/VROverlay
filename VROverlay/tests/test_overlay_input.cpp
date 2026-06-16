@@ -72,6 +72,9 @@ int test_overlay_input() {
     failed += expect(
         vro::OverlayInputHandler::JoystickAxisIndexFromTypes(knuckles_axes) == 0,
         "knuckles joystick axis index");
+    failed += expect(
+        vro::OverlayInputHandler::TriggerAxisIndexFromTypes(knuckles_axes) == 1,
+        "knuckles trigger axis index");
 
     const std::array<int32_t, vr::k_unControllerStateAxisCount> vive_axes{
         vr::k_eControllerAxis_TrackPad,
@@ -82,6 +85,9 @@ int test_overlay_input() {
     failed += expect(
         vro::OverlayInputHandler::JoystickAxisIndexFromTypes(vive_axes) < 0,
         "vive has no joystick axis");
+    failed += expect(
+        vro::OverlayInputHandler::TriggerAxisIndexFromTypes(vive_axes) == 1,
+        "vive trigger axis index");
 
     failed += expect(
         vro::ApplyHudParameterAtU(
