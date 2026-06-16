@@ -1,3 +1,4 @@
+#include "Config/OverlayAttach.h"
 #include "OpenVRBridge/HandAttachTransform.h"
 #include "OpenVRBridge/OverlayController.h"
 #include "OpenVRBridge/OverlayInputHandler.h"
@@ -197,12 +198,14 @@ int test_overlay_controller() {
         controller.State(0).attach_offset_x == 0.0f,
         "reset clears attach offsets");
     failed += expect(
-        controller.State(0).width_meters == 0.42f,
-        "reset preserves width");
+        controller.State(0).width_meters == vro::WidthForAttachMode(vro::HandAttachMode::RightPalm),
+        "reset restores default width");
 
     vro::OverlayConfig reset_synced{};
     controller.SyncToConfig(0, reset_synced);
-    failed += expect(reset_synced.width_meters == 0.42f, "sync preserves resized width");
+    failed += expect(
+        reset_synced.width_meters == vro::WidthForAttachMode(vro::HandAttachMode::RightPalm),
+        "sync restores default width");
     failed += expect(
         !reset_synced.has_custom_attach_transform,
         "sync clears custom attach flag");

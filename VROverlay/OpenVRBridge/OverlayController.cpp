@@ -51,6 +51,7 @@ void ClearCustomAttachTransform(OverlayRuntimeState& state) noexcept {
 void ResetPlacementDefaults(OverlayRuntimeState& state) noexcept {
     ClearCustomAttachTransform(state);
     state.grab_depth_offset = 0.0f;
+    state.width_meters = WidthForAttachMode(state.attach);
     switch (state.attach) {
         case HandAttachMode::None:
             state.attach_offset_x = 0.0f;
