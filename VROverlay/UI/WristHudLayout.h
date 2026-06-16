@@ -68,6 +68,11 @@ void HudLineRowUv(size_t line_index, uint32_t text_scale, float& y0, float& y1) 
 [[nodiscard]] float HudLineCenterV(size_t line_index, uint32_t text_scale = 1) noexcept;
 
 [[nodiscard]] std::vector<std::wstring> FormatBatteryLines(const BatterySnapshot& battery);
+[[nodiscard]] std::wstring FormatMinimalHudStatusLine(
+    const ClockState& clock,
+    const BatterySnapshot& battery,
+    bool show_time,
+    bool show_battery);
 [[nodiscard]] bool IsHudSliderParameter(HudParameter parameter) noexcept;
 [[nodiscard]] WristHudModel BuildWristHudModel(
     const ClockState& clock,

@@ -95,6 +95,55 @@ std::vector<std::wstring> FormatBatteryLines(const BatterySnapshot& battery) {
     return lines;
 }
 
+std::wstring FormatMinimalHudStatusLine(
+    const ClockState& clock,
+    const BatterySnapshot& battery,
+    bool show_time,
+    bool show_battery) {
+    std::wstring line;
+    if (show_time) {
+        line = clock.time_hhmm;
+    }
+    if (!show_battery) {
+        return line;
+    }
+
+    bool any_battery = false;
+    auto append_reading = [&](const wchar_t* label, const VrBatteryReading& reading) {
+        if (!reading.present) {
+            return;
+        }
+        any_battery = true;
+        wchar_t part[16]{};
+        std::swprintf(part, 16, L"%s%d%%", label, ClampBatteryPercent(reading.percent));
+        if (!line.empty()) {
+            line.push_back(L' ');
+        }
+        line += part;
+    };
+
+    if (battery.system.present) {
+        any_battery = true;
+        wchar_t part[16]{};
+        std::swprintf(part, 16, L"SYS%d%%", ClampBatteryPercent(battery.system.percent));
+        if (!line.empty()) {
+            line.push_back(L' ');
+        }
+        line += part;
+    }
+    append_reading(L"HMD", battery.hmd);
+    append_reading(L"L", battery.left_controller);
+    append_reading(L"R", battery.right_controller);
+
+    if (!any_battery) {
+        if (!line.empty()) {
+            line.push_back(L' ');
+        }
+        line += L"BAT---";
+    }
+    return line;
+}
+
 bool IsHudSliderParameter(HudParameter parameter) noexcept {
     switch (parameter) {
         case HudParameter::Attach:
@@ -282,13 +331,9 @@ WristHudModel BuildMinimalWristHudModel(
 
     const auto& state = controller.State(selected_overlay);
 
-    if (show_time) {
-        AppendHudLine(model, {clock.time_hhmm});
-    }
-    if (show_battery) {
-        for (const auto& line : FormatBatteryLines(battery)) {
-            AppendHudLine(model, {line});
-        }
+    const auto status_line = FormatMinimalHudStatusLine(clock, battery, show_time, show_battery);
+    if (!status_line.empty()) {
+        AppendHudLine(model, {status_line});
     }
 
     const size_t visible_line = AppendHudLine(
