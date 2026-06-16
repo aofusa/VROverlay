@@ -280,8 +280,54 @@ bool OverlayInputHandler::DesktopGrabBeginEligible(
     return grip_edge && grip_value >= kGripGrabBeginThreshold && !trigger_pressed;
 }
 
-float ReadJoystickY(const vr::VRControllerState_t& state) noexcept {
-    return state.rAxis[vr::k_eControllerAxis_Joystick].y;
+int OverlayInputHandler::JoystickAxisIndexFromTypes(
+    const std::array<int32_t, vr::k_unControllerStateAxisCount>& axis_types) noexcept {
+    for (uint32_t axis = 0; axis < vr::k_unControllerStateAxisCount; ++axis) {
+        if (axis_types[axis] == vr::k_eControllerAxis_Joystick) {
+            return static_cast<int>(axis);
+        }
+    }
+    return -1;
+}
+
+int ResolveJoystickAxisIndex(uint32_t device_index) noexcept {
+    static std::array<int, vr::k_unMaxTrackedDeviceCount> cache{};
+    static std::array<bool, vr::k_unMaxTrackedDeviceCount> cache_valid{};
+
+    if (device_index >= cache.size()) {
+        return -1;
+    }
+    if (cache_valid[device_index]) {
+        return cache[device_index];
+    }
+
+    auto* system = vr::VRSystem();
+    if (!system || device_index == vr::k_unTrackedDeviceIndexInvalid ||
+        !system->IsTrackedDeviceConnected(device_index)) {
+        return -1;
+    }
+
+    std::array<int32_t, vr::k_unControllerStateAxisCount> axis_types{};
+    for (uint32_t axis = 0; axis < vr::k_unControllerStateAxisCount; ++axis) {
+        axis_types[axis] = system->GetInt32TrackedDeviceProperty(
+            device_index,
+            static_cast<vr::ETrackedDeviceProperty>(
+                static_cast<int>(vr::Prop_Axis0Type_Int32) + static_cast<int>(axis)),
+            nullptr);
+    }
+
+    const int resolved = OverlayInputHandler::JoystickAxisIndexFromTypes(axis_types);
+    cache[device_index] = resolved;
+    cache_valid[device_index] = true;
+    return resolved;
+}
+
+float ReadJoystickY(uint32_t device_index, const vr::VRControllerState_t& state) noexcept {
+    const int axis_index = ResolveJoystickAxisIndex(device_index);
+    if (axis_index < 0) {
+        return 0.0f;
+    }
+    return state.rAxis[axis_index].y;
 }
 
 float ReadGripValue(const vr::VRControllerState_t& state) noexcept {
@@ -319,7 +365,7 @@ bool OverlayInputHandler::PollController(
 
     out.trigger_value = state.rAxis[0].x;
     out.grip_value = ReadGripValue(state);
-    out.joystick_y = ReadJoystickY(state);
+    out.joystick_y = ReadJoystickY(device_index, state);
     out.trigger_pressed =
         out.trigger_value >= kTriggerPressThreshold ||
         (state.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Trigger)) != 0;

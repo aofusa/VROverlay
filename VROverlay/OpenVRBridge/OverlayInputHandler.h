@@ -4,7 +4,9 @@
 #include "UI/WristHudLayout.h"
 
 #include <openvr.h>
+#include <array>
 #include <cstddef>
+#include <cstdint>
 
 namespace vro {
 
@@ -86,6 +88,8 @@ public:
         bool grip_edge,
         float grip_value,
         bool trigger_pressed) noexcept;
+    [[nodiscard]] static int JoystickAxisIndexFromTypes(
+        const std::array<int32_t, vr::k_unControllerStateAxisCount>& axis_types) noexcept;
     [[nodiscard]] bool LeftGripEngaged() const noexcept { return left_grip_engaged_; }
     [[nodiscard]] bool LeftGripWasEngaged() const noexcept { return left_grip_was_pressed_; }
 
