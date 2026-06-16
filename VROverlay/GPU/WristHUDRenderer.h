@@ -28,7 +28,13 @@ private:
     bool CreateFontAtlas();
     bool CreateCopyContext();
     bool UploadPixelsToGpu();
-    void DrawGlyph(wchar_t ch, uint32_t x, uint32_t y, uint32_t* pixels, uint32_t stride) const noexcept;
+    void DrawGlyph(
+        wchar_t ch,
+        uint32_t x,
+        uint32_t y,
+        uint32_t* pixels,
+        uint32_t stride,
+        uint32_t scale = 1) const noexcept;
     void DrawFilledRect(
         uint32_t* pixels,
         uint32_t x0,

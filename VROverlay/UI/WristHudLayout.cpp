@@ -35,7 +35,7 @@ void AddParameterRowForLine(
     size_t line_index) {
     float y0 = 0.0f;
     float y1 = 0.0f;
-    HudLineRowUv(line_index, y0, y1);
+    HudLineRowUv(line_index, model.text_scale, y0, y1);
     AddParameterRow(model, parameter, y0, y1);
 }
 
@@ -68,18 +68,20 @@ std::wstring OverlayShortName(const std::wstring& name) {
 
 }  // namespace
 
-void HudLineRowUv(size_t line_index, float& y0, float& y1) noexcept {
+void HudLineRowUv(size_t line_index, uint32_t text_scale, float& y0, float& y1) noexcept {
+    const uint32_t scale = text_scale > 0 ? text_scale : 1;
+    const float line_advance = static_cast<float>(kHudTextLineAdvance * scale);
     const float top =
-        static_cast<float>(kHudTextOriginY + line_index * kHudTextLineAdvance);
-    const float bottom = top + static_cast<float>(kHudTextLineAdvance);
+        static_cast<float>(kHudTextOriginY) + static_cast<float>(line_index) * line_advance;
+    const float bottom = top + line_advance;
     y0 = top / kHudTextureVScale;
     y1 = bottom / kHudTextureVScale;
 }
 
-float HudLineCenterV(size_t line_index) noexcept {
+float HudLineCenterV(size_t line_index, uint32_t text_scale) noexcept {
     float y0 = 0.0f;
     float y1 = 0.0f;
-    HudLineRowUv(line_index, y0, y1);
+    HudLineRowUv(line_index, text_scale, y0, y1);
     return (y0 + y1) * 0.5f;
 }
 
@@ -241,6 +243,7 @@ WristHudModel BuildMinimalWristHudModel(
         selected_overlay = 0;
     }
     model.selected_overlay = selected_overlay;
+    model.text_scale = kHudMinimalTextScale;
 
     const auto& state = controller.State(selected_overlay);
 

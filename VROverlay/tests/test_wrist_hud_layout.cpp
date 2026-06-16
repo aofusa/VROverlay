@@ -26,6 +26,7 @@ int test_wrist_hud_layout() {
     failed += expect(
         vro::WristHudWidthMeters(0.18f, vro::WristHudDisplayMode::Minimal) == 0.045f,
         "minimal hud width scale");
+    failed += expect(vro::kHudMinimalTextScale == 4, "minimal hud text scale");
     failed += expect(
         vro::WristHudWidthMeters(0.18f, vro::WristHudDisplayMode::Full) == 0.18f,
         "full hud width");
@@ -59,16 +60,17 @@ int test_wrist_hud_layout() {
     const auto minimal_model = vro::BuildWristHudModel(
         clock, battery, controller, L"MainDesktop", 0, vro::WristHudDisplayMode::Minimal, true, true);
     failed += expect(minimal_model.lines.size() == 4, "minimal hud line count");
+    failed += expect(minimal_model.text_scale == 4, "minimal model text scale");
     failed += expect(minimal_model.lines[0].text == L"12:34", "minimal clock line");
     failed += expect(minimal_model.lines[1].text == L"BAT +87%", "minimal battery line");
     failed += expect(minimal_model.lines[3].text == L"SETTINGS", "minimal settings line");
 
-    const auto hit_min_visible =
-        vro::HitTestHudParameter(minimal_model, 0.5f, vro::HudLineCenterV(2));
+    const auto hit_min_visible = vro::HitTestHudParameter(
+        minimal_model, 0.5f, vro::HudLineCenterV(2, minimal_model.text_scale));
     failed += expect(hit_min_visible == vro::HudParameter::Visible, "minimal visible row hit");
 
-    const auto hit_settings =
-        vro::HitTestHudParameter(minimal_model, 0.5f, vro::HudLineCenterV(3));
+    const auto hit_settings = vro::HitTestHudParameter(
+        minimal_model, 0.5f, vro::HudLineCenterV(3, minimal_model.text_scale));
     failed += expect(hit_settings == vro::HudParameter::OpenSettings, "minimal settings row hit");
 
     vro::WristHudDisplayMode display_mode = vro::WristHudDisplayMode::Minimal;

@@ -194,8 +194,9 @@ bool D3D11SharedBridge::CreateSharedResources(
         return false;
     }
     if (FAILED(d3d12_.As(&d3d12_mutex_))) {
-        log::Error("D3D11SharedBridge: failed to query D3D12 keyed mutex");
-        return false;
+        log::Warn(
+            "D3D11SharedBridge: D3D12 keyed mutex unavailable; using D3D11-side sync only");
+        d3d12_mutex_.Reset();
     }
 
     D3D11_QUERY_DESC query_desc{};
@@ -284,8 +285,16 @@ bool D3D11SharedBridge::CopyFrom(ID3D11Texture2D* src, const std::atomic<bool>* 
 }
 
 bool D3D11SharedBridge::BeginD3D12Access(const std::atomic<bool>* cancel) {
-    if (!d3d12_mutex_ || d3d12_acquired_) {
+    if (!d3d12_ || d3d12_acquired_) {
         return false;
+    }
+    if (d3d12_consumed_.load(std::memory_order_acquire)) {
+        return false;
+    }
+
+    if (!d3d12_mutex_) {
+        d3d12_acquired_ = true;
+        return true;
     }
 
     if (!AcquireKeyedMutex(d3d12_mutex_.Get(), 1, cancel)) {
@@ -297,12 +306,14 @@ bool D3D11SharedBridge::BeginD3D12Access(const std::atomic<bool>* cancel) {
 }
 
 void D3D11SharedBridge::EndD3D12Access() {
-    if (!d3d12_acquired_ || !d3d12_mutex_) {
+    if (!d3d12_acquired_) {
         return;
     }
-    const HRESULT release = d3d12_mutex_->ReleaseSync(0);
-    if (FAILED(release)) {
-        log::Warn("D3D11SharedBridge: ReleaseSync(0) failed (0x%08lX)", release);
+    if (d3d12_mutex_) {
+        const HRESULT release = d3d12_mutex_->ReleaseSync(0);
+        if (FAILED(release)) {
+            log::Warn("D3D11SharedBridge: ReleaseSync(0) failed (0x%08lX)", release);
+        }
     }
     d3d12_acquired_ = false;
     MarkD3D12Consumed();
@@ -318,6 +329,7 @@ void D3D11SharedBridge::DiscardPendingFrame(const std::atomic<bool>* cancel) {
         return;
     }
     if (!AcquireKeyedMutex(d3d12_mutex_.Get(), 1, cancel)) {
+        MarkD3D12Consumed();
         return;
     }
     d3d12_mutex_->ReleaseSync(0);

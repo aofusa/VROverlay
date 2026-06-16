@@ -134,7 +134,13 @@ bool WristHUDRenderer::CreateFontAtlas() {
 }
 
 void WristHUDRenderer::DrawGlyph(
-    wchar_t ch, uint32_t x, uint32_t y, uint32_t* pixels, uint32_t stride) const noexcept {
+    wchar_t ch,
+    uint32_t x,
+    uint32_t y,
+    uint32_t* pixels,
+    uint32_t stride,
+    uint32_t scale) const noexcept {
+    const uint32_t glyph_scale = scale > 0 ? scale : 1;
     static const uint8_t digit_patterns[10][7] = {
         {0x3E, 0x51, 0x49, 0x45, 0x3E, 0, 0},
         {0x00, 0x42, 0x7F, 0x40, 0x00, 0, 0},
@@ -176,11 +182,11 @@ void WristHUDRenderer::DrawGlyph(
     for (uint32_t row = 0; row < 7; ++row) {
         for (uint32_t col = 0; col < 8; ++col) {
             if (pattern[row] & (1u << (7 - col))) {
-                const uint32_t px = x + col;
-                const uint32_t py = y + row + 1;
-                if (px < stride && py < height_) {
-                    pixels[py * stride + px] = 0xFFFFFFFF;
-                }
+                const uint32_t px0 = x + col * glyph_scale;
+                const uint32_t py0 = y + (row + 1) * glyph_scale;
+                const uint32_t px1 = px0 + glyph_scale;
+                const uint32_t py1 = py0 + glyph_scale;
+                DrawFilledRect(pixels, px0, py0, px1, py1, 0xFFFFFFFF);
             }
         }
     }
@@ -354,9 +360,10 @@ void WristHUDRenderer::DrawPointerOverlay(
     std::swprintf(label, 24, L"PTR %02d %02d", u_pct, v_pct);
     uint32_t tx = 8;
     const uint32_t ty = height_ > 18 ? height_ - 18 : 0;
+    const uint32_t pointer_scale = model.text_scale > 0 ? model.text_scale : 1;
     for (wchar_t ch : label) {
-        DrawGlyph(ch, tx, ty, pixels, width_);
-        tx += 8;
+        DrawGlyph(ch, tx, ty, pixels, width_, pointer_scale);
+        tx += 8 * pointer_scale;
     }
 }
 
@@ -368,15 +375,19 @@ bool WristHUDRenderer::UpdateTexture(
         return false;
     }
 
+    const uint32_t text_scale = model.text_scale > 0 ? model.text_scale : 1;
+    const uint32_t glyph_advance = 8 * text_scale;
+    const uint32_t line_advance = kHudTextLineAdvance * text_scale;
+
     std::vector<uint32_t> pixels(width_ * height_, 0xC0202030);
     uint32_t y = kHudTextOriginY;
     for (const auto& line : model.lines) {
         uint32_t x = 8;
         for (wchar_t ch : line.text) {
-            DrawGlyph(ch, x, y, pixels.data(), width_);
-            x += 8;
+            DrawGlyph(ch, x, y, pixels.data(), width_, text_scale);
+            x += glyph_advance;
         }
-        y += static_cast<uint32_t>(kHudTextLineAdvance + line.y_offset);
+        y += line_advance + static_cast<uint32_t>(line.y_offset);
     }
 
     DrawPointerOverlay(pixels.data(), model, pointer);

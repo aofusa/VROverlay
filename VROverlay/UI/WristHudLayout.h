@@ -54,6 +54,7 @@ struct WristHudModel {
     std::vector<HudTextLine> lines;
     std::vector<HudParameterRow> rows;
     size_t selected_overlay = 0;
+    uint32_t text_scale = 1;
 };
 
 constexpr uint32_t kHudTextureHeight = 256;
@@ -61,9 +62,10 @@ constexpr uint32_t kHudTextOriginY = 8;
 constexpr uint32_t kHudTextLineAdvance = 16;
 constexpr float kHudTextureVScale = 255.0f;
 constexpr float kWristHudMinimalWidthScale = 0.25f;
+constexpr uint32_t kHudMinimalTextScale = 4;
 
-void HudLineRowUv(size_t line_index, float& y0, float& y1) noexcept;
-[[nodiscard]] float HudLineCenterV(size_t line_index) noexcept;
+void HudLineRowUv(size_t line_index, uint32_t text_scale, float& y0, float& y1) noexcept;
+[[nodiscard]] float HudLineCenterV(size_t line_index, uint32_t text_scale = 1) noexcept;
 
 [[nodiscard]] std::wstring FormatBatteryLine(const BatteryState& battery);
 [[nodiscard]] WristHudModel BuildWristHudModel(
