@@ -1,3 +1,4 @@
+#include "Config/ConfigManager.h"
 #include "OpenVRBridge/HandAttachTransform.h"
 #include "OpenVRBridge/TransformMath.h"
 
@@ -62,6 +63,11 @@ int test_transform_math() {
     failed += expect(Near(facing.m[0][3], 1.0f), "hmd facing x");
     failed += expect(Near(facing.m[1][3], 1.5f), "hmd facing y");
     failed += expect(Near(facing.m[2][3], 0.5f), "hmd facing z");
+
+    const auto left_dorsal = vro::HandAttachBaseTransform(vro::HandAttachMode::LeftDorsal);
+    failed += expect(Near(left_dorsal.m[2][0], -1.0f), "left dorsal normal along -x");
+    failed += expect(Near(left_dorsal.m[2][2], 0.0f), "left dorsal normal not along finger z");
+    failed += expect(left_dorsal.m[2][3] < 0.0f, "left dorsal offset toward wrist");
 
     if (failed == 0) {
         std::printf("PASS: transform_math\n");

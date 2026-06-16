@@ -40,14 +40,12 @@ vr::HmdMatrix34_t MakeRightHandDorsalTransform() noexcept {
 
 vr::HmdMatrix34_t MakeLeftHandDorsalTransform() noexcept {
     vr::HmdMatrix34_t hand{};
-    hand.m[0][0] = 1.0f;
-    hand.m[1][1] = 0.0f;
-    hand.m[1][2] = -1.0f;
-    hand.m[2][1] = 1.0f;
-    hand.m[2][2] = 0.0f;
-    hand.m[0][3] = 0.0f;
-    hand.m[1][3] = -0.06f;
-    hand.m[2][3] = 0.03f;
+    hand.m[0][2] = -1.0f;
+    hand.m[1][1] = 1.0f;
+    hand.m[2][0] = -1.0f;
+    hand.m[0][3] = -0.04f;
+    hand.m[1][3] = 0.02f;
+    hand.m[2][3] = -0.05f;
     return hand;
 }
 
