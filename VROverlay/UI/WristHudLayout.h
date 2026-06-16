@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Config/ConfigManager.h"
+#include "OpenVRBridge/ControllerHandTelemetryTypes.h"
 #include "OpenVRBridge/OverlayController.h"
 #include "SystemMonitor/BatteryPoller.h"
 #include "SystemMonitor/ClockReader.h"
@@ -82,7 +83,8 @@ void HudLineRowUv(size_t line_index, uint32_t text_scale, float& y0, float& y1) 
     size_t selected_overlay,
     WristHudDisplayMode display_mode,
     bool show_battery,
-    bool show_time);
+    bool show_time,
+    const ControllerHudTelemetry& telemetry = {});
 [[nodiscard]] float WristHudWidthMeters(
     float base_width_meters,
     WristHudDisplayMode display_mode) noexcept;

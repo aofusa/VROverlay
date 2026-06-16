@@ -118,6 +118,7 @@ set(SOURCES
     OpenVRBridge/HandAttachTransform.cpp
     OpenVRBridge/OverlayPlacement.cpp
     OpenVRBridge/OverlayInputHandler.cpp
+    OpenVRBridge/ControllerHandTelemetry.cpp
     SystemMonitor/BatteryPoller.cpp
     SystemMonitor/ClockReader.cpp
     Config/ConfigManager.cpp
@@ -198,6 +199,14 @@ target_link_libraries(VROverlay PRIVATE
     dwmapi
     shlwapi
     user32 gdi32 shell32 ole32 oleaut32 comctl32
+)
+
+add_custom_command(
+    TARGET VROverlay POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        ${CMAKE_CURRENT_SOURCE_DIR}/openvr
+        $<TARGET_FILE_DIR:VROverlay>/openvr
+    COMMENT "Copy OpenVR action manifest next to VROverlay.exe"
 )
 
 add_subdirectory(tests)

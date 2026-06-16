@@ -1,0 +1,16 @@
+{
+  "bindings": {
+    "/actions/vroverlay": {
+      "skeleton": [
+        {
+          "output": "/actions/vroverlay/in/SkeletonLeftHand",
+          "path": "/user/hand/left/input/skeleton/left"
+        },
+        {
+          "output": "/actions/vroverlay/in/SkeletonRightHand",
+          "path": "/user/hand/right/input/skeleton/right"
+        }
+      ]
+    }
+  }
+}

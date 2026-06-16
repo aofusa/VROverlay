@@ -31,9 +31,6 @@ int test_overlay_pointer_draw() {
     vro::DrawPointerOnBGRA(pixels.data(), 64, 64, pitch, 0.5f, 0.5f, 0, 165, 255);
     failed += expect(pixels[center + 1] > 100, "left pointer green channel");
 
-    const uint32_t row = 32 * pitch;
-    failed += expect(pixels[row + 3] > 0, "horizontal guide alpha");
-
     if (failed == 0) {
         std::printf("PASS: overlay_pointer_draw\n");
     }

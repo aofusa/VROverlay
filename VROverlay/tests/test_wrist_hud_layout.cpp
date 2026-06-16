@@ -62,6 +62,25 @@ int test_wrist_hud_layout() {
     failed += expect(!full_model.rows.empty(), "hud parameter rows");
     failed += expect(full_model.lines.back().text == L"RESET ALL OFF", "hud last line");
 
+    vro::ControllerHudTelemetry telemetry{};
+    telemetry.left.connected = true;
+    telemetry.left.grip_value = 0.42f;
+    telemetry.left.index_fingers_valid = true;
+    telemetry.left.finger_curl = {0.1f, 0.2f, 0.3f, 0.4f, 0.5f};
+    failed += expect(
+        vro::FormatControllerHandHudLine(L'L', telemetry.left) == L"L GRP 42 T10 I20 M30 R40 P50",
+        "left controller hud line");
+    failed += expect(
+        vro::FormatControllerHandHudLine(L'R', vro::ControllerHandHudSample{}) == L"R GRP --",
+        "disconnected controller hud line");
+
+    const auto telemetry_model = vro::BuildWristHudModel(
+        clock, battery, controller, L"MainDesktop", 0, vro::WristHudDisplayMode::Full, true, true, telemetry);
+    failed += expect(telemetry_model.lines.size() == full_model.lines.size() + 1, "telemetry adds one hud line");
+    failed += expect(
+        telemetry_model.lines[2].text == L"L GRP 42 T10 I20 M30 R40 P50",
+        "telemetry hud line placement");
+
     const auto hit_visible = vro::HitTestHudParameter(full_model, 0.5f, vro::HudLineCenterV(2));
     failed += expect(hit_visible == vro::HudParameter::Visible, "visible row hit");
 

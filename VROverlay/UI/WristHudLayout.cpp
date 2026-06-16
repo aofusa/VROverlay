@@ -1,5 +1,6 @@
 #include "UI/WristHudLayout.h"
 
+#include "OpenVRBridge/ControllerHandTelemetryTypes.h"
 #include "Config/OverlayAttach.h"
 #include "OpenVRBridge/OverlayController.h"
 
@@ -354,7 +355,8 @@ WristHudModel BuildWristHudModel(
     size_t selected_overlay,
     WristHudDisplayMode display_mode,
     bool show_battery,
-    bool show_time) {
+    bool show_time,
+    const ControllerHudTelemetry& telemetry) {
     WristHudModel model;
     if (controller.Count() == 0) {
         model.lines.push_back({L"NO OVERLAY"});
@@ -380,6 +382,13 @@ WristHudModel BuildWristHudModel(
         for (const auto& line : FormatBatteryLines(battery)) {
             AppendHudLine(model, {line});
         }
+    }
+
+    if (telemetry.left.connected) {
+        AppendHudLine(model, {FormatControllerHandHudLine(L'L', telemetry.left)});
+    }
+    if (telemetry.right.connected) {
+        AppendHudLine(model, {FormatControllerHandHudLine(L'R', telemetry.right)});
     }
 
     const size_t visible_line =

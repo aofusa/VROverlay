@@ -27,6 +27,7 @@ set(TEST_SOURCES
     ../OpenVRBridge/HandAttachTransform.cpp
     ../OpenVRBridge/OverlayPlacement.cpp
     ../OpenVRBridge/OverlayInputHandler.cpp
+    ../OpenVRBridge/ControllerHandTelemetry.cpp
     ../UI/WristHudLayout.cpp
     ../UI/HudPointerInteraction.cpp
     ../GPU/WristHudFont.cpp

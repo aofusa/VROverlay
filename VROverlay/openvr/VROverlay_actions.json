@@ -1,0 +1,37 @@
+{
+  "action_sets": [
+    {
+      "name": "/actions/vroverlay",
+      "usage": "single"
+    }
+  ],
+  "actions": [
+    {
+      "name": "/actions/vroverlay/in/SkeletonLeftHand",
+      "type": "skeleton",
+      "skeleton": "/skeleton/hand/left"
+    },
+    {
+      "name": "/actions/vroverlay/in/SkeletonRightHand",
+      "type": "skeleton",
+      "skeleton": "/skeleton/hand/right"
+    }
+  ],
+  "default_bindings": [
+    {
+      "controller_type": "knuckles",
+      "binding_url": "bindings_knuckles.json"
+    },
+    {
+      "controller_type": "knuckles_ev1",
+      "binding_url": "bindings_knuckles.json"
+    }
+  ],
+  "localization": [
+    {
+      "language_tag": "en_US",
+      "/actions/vroverlay/in/SkeletonLeftHand": "Left Hand Skeleton",
+      "/actions/vroverlay/in/SkeletonRightHand": "Right Hand Skeleton"
+    }
+  ]
+}

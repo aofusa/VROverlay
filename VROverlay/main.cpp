@@ -7,6 +7,7 @@
 #include "GPU/TransparencyProcessor.h"
 #include "GPU/WristHUDRenderer.h"
 #include "OpenVRBridge/OverlayController.h"
+#include "OpenVRBridge/ControllerHandTelemetry.h"
 #include "OpenVRBridge/OverlayInputHandler.h"
 #include "OpenVRBridge/VROverlayManager.h"
 #include "SystemMonitor/BatteryPoller.h"
@@ -270,6 +271,7 @@ void OpenVRThreadProc(
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
 
     vro::OverlayInputHandler input;
+    vro::ControllerHandTelemetry controller_telemetry;
     vro::HudPointerInteraction hud_interaction;
     vro::DesktopMouseControl desktop_mouse;
     bool left_grip_was_pressed = false;
@@ -289,6 +291,8 @@ void OpenVRThreadProc(
             const auto tick = GetTickCount64();
             if (config.wrist_hud.enabled && tick - last_hud_tick >= 33) {
                 last_hud_tick = tick;
+                controller_telemetry.TryInitializeFromExeDirectory();
+                controller_telemetry.Update();
                 const auto now = clock.Poll();
                 battery.PollVrDevices();
                 const auto bat = battery.CachedSnapshot();
@@ -299,6 +303,10 @@ void OpenVRThreadProc(
                     overlay_index < config.overlays.size()
                         ? config.overlays[overlay_index].name
                         : L"MainDesktop";
+                const auto controller_hud_telemetry = controller_telemetry.Poll(
+                    vr.LeftControllerIndex(),
+                    vr.RightControllerIndex(),
+                    input);
                 hud_model = vro::BuildWristHudModel(
                     now,
                     bat,
@@ -307,7 +315,8 @@ void OpenVRThreadProc(
                     overlay_index,
                     config.wrist_hud.display_mode,
                     config.wrist_hud.show_battery,
-                    config.wrist_hud.show_time);
+                    config.wrist_hud.show_time,
+                    controller_hud_telemetry);
             }
 
             vro::HudPointerSample left_desktop_pointer{};

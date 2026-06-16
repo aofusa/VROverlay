@@ -71,9 +71,6 @@ void DrawPointerOnBGRA(
     const uint32_t py = static_cast<uint32_t>(
         std::clamp(v, 0.0f, 1.0f) * static_cast<float>(height - 1) + 0.5f);
 
-    DrawFilledRect(pixels, width, height, pitch, 0, py, width, py + 1, 255, 255, 255, 48);
-    DrawFilledRect(pixels, width, height, pitch, px, 0, px + 1, height, 255, 255, 255, 48);
-
     constexpr uint32_t kRingRadius = 10;
     for (int dy = -static_cast<int>(kRingRadius); dy <= static_cast<int>(kRingRadius); ++dy) {
         for (int dx = -static_cast<int>(kRingRadius); dx <= static_cast<int>(kRingRadius); ++dx) {
