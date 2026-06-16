@@ -148,7 +148,7 @@ bool TryManualRaycast(
     const float local_y = Dot(local, axis_y);
 
     const float u = (local_x / width_meters) + 0.5f;
-    const float v = 1.0f - ((local_y / height_meters) + 0.5f);
+    const float v = (local_y / height_meters) + 0.5f;
     if (u < -0.05f || u > 1.05f || v < -0.05f || v > 1.05f) {
         return false;
     }
@@ -165,10 +165,12 @@ bool RaycastFromPose(
     const vr::TrackedDevicePose_t& ray_pose,
     const vr::TrackedDevicePose_t& attach_pose,
     HudPointerSample& out) noexcept {
-    if (TryOpenVrRaycast(overlay, wrist_handle, ray_pose, out)) {
+    if (TryOpenVrRaycast(overlay, wrist_handle, ray_pose, out) ||
+        TryManualRaycast(overlay, wrist_handle, ray_pose, attach_pose, out)) {
+        out.v = 1.0f - out.v;
         return true;
     }
-    return TryManualRaycast(overlay, wrist_handle, ray_pose, attach_pose, out);
+    return false;
 }
 
 }  // namespace
