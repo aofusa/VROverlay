@@ -50,6 +50,19 @@ int test_overlay_input() {
         controller.State(0).attach == vro::HandAttachMode::RightDorsal,
         "attach slider mode");
 
+    failed += expect(
+        vro::OverlayInputHandler::DesktopGrabBeginEligible(true, 0.50f, false),
+        "grab begin with firm grip");
+    failed += expect(
+        !vro::OverlayInputHandler::DesktopGrabBeginEligible(true, 0.30f, false),
+        "grab begin blocked below firm grip");
+    failed += expect(
+        !vro::OverlayInputHandler::DesktopGrabBeginEligible(true, 0.50f, true),
+        "grab begin blocked while trigger held");
+    failed += expect(
+        !vro::OverlayInputHandler::DesktopGrabBeginEligible(false, 0.50f, false),
+        "grab begin requires grip edge");
+
     if (failed == 0) {
         std::printf("PASS: overlay_input\n");
     }

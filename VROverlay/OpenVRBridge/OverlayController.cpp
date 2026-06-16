@@ -211,6 +211,10 @@ void OverlayController::UpdateGrabResize(
 
     const float forward_pos = ProjectOntoAxis(controller_world, 2);
     if (!resize_armed) {
+        if (state.grab_resize_tracking) {
+            state.grab_relative =
+                Multiply34(InvertRigidTransform(controller_world), state.world_transform);
+        }
         state.grab_resize_tracking = false;
         return;
     }

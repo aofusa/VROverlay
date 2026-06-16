@@ -147,11 +147,7 @@ void ProcessHudInput(
         vr.SetWristHudVisible(true);
     }
 
-    const bool desktop_grab_active =
-        hud_model.selected_overlay < controller.Count() &&
-        controller.State(hud_model.selected_overlay).grab_active;
-
-    if (config.wrist_hud.enabled && !desktop_grab_active &&
+    if (config.wrist_hud.enabled &&
         vr.WristHudHandle() != vr::k_ulOverlayHandleInvalid) {
         vro::HudPointerSample pointer{};
         uint32_t aim_device = vr::k_unTrackedDeviceIndexInvalid;

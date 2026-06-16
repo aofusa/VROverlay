@@ -157,6 +157,33 @@ int test_overlay_controller() {
     controller.UpdateGrabResize(0, resize_pose, true);
     failed += expect(controller.State(0).width_meters > width_before, "grab resize grows");
 
+    controller.MutableState(0).grab_active = true;
+    controller.MutableState(0).width_meters = width_before;
+    auto frozen_overlay = vro::TranslationTransform(0.0f, 1.0f, -2.0f);
+    auto frozen_controller = vro::IdentityTransform();
+    controller.BeginGrab(0, 1, frozen_controller, frozen_overlay);
+    controller.UpdateGrabTransform(0, frozen_controller);
+    const float frozen_z = controller.State(0).world_z;
+
+    controller.UpdateGrabResize(0, frozen_controller, true);
+    vro::TranslateAlongLocalAxis(frozen_controller, 2, 0.25f);
+    controller.UpdateGrabResize(0, frozen_controller, true);
+    failed += expect(
+        Near(controller.State(0).world_z, frozen_z),
+        "resize keeps overlay position");
+
+    vro::TranslateAlongLocalAxis(frozen_controller, 0, 0.4f);
+    controller.UpdateGrabResize(0, frozen_controller, true);
+    failed += expect(
+        Near(controller.State(0).world_z, frozen_z),
+        "resize ignores lateral hand motion");
+
+    controller.UpdateGrabResize(0, frozen_controller, false);
+    controller.UpdateGrabTransform(0, frozen_controller);
+    failed += expect(
+        Near(controller.State(0).world_z, frozen_z),
+        "resize end resync avoids jump");
+
     if (failed == 0) {
         std::printf("PASS: overlay_controller\n");
     }

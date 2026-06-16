@@ -15,7 +15,7 @@ constexpr float kGripReleaseThreshold = 0.08f;
 constexpr float kGripResizeThreshold = 0.45f;
 constexpr float kTriggerPressThreshold = 0.35f;
 constexpr float kStickDeadzone = 0.12f;
-constexpr float kGrabDepthSpeed = 0.025f;
+constexpr float kGrabDepthSpeed = 0.006f;
 
 struct Vec3 {
     float x = 0.0f;
@@ -272,6 +272,13 @@ bool OverlayInputHandler::GripEngaged(float grip_value, bool was_engaged) noexce
     return was_engaged ? grip_value >= kGripReleaseThreshold : grip_value >= kGripPressThreshold;
 }
 
+bool OverlayInputHandler::DesktopGrabBeginEligible(
+    bool grip_edge,
+    float grip_value,
+    bool trigger_pressed) noexcept {
+    return grip_edge && grip_value >= kGripResizeThreshold && !trigger_pressed;
+}
+
 float ReadJoystickY(const vr::VRControllerState_t& state) noexcept {
     float best_y = 0.0f;
     float best_mag_sq = 0.0f;
@@ -491,7 +498,6 @@ DesktopGrabUpdate OverlayInputHandler::UpdateDesktopGrab(
             update.action = DesktopGrabAction::Ended;
         } else if (active_sample.pose_valid) {
             const float width_before = controller.State(overlay_index).width_meters;
-            controller.UpdateGrabTransform(overlay_index, active_sample.pose_matrix);
             const bool resize_armed =
                 active_grip_engaged &&
                 active_sample.grip_value >= kGripResizeThreshold &&
@@ -501,14 +507,18 @@ DesktopGrabUpdate OverlayInputHandler::UpdateDesktopGrab(
                 active_sample.pose_matrix,
                 resize_armed);
 
-            if (right_device != vr::k_unTrackedDeviceIndexInvalid) {
-                ControllerInputSample right_stick_sample{};
-                if (PollController(right_device, right_stick_sample)) {
-                    const float stick_y = ApplyStickDeadzone(right_stick_sample.joystick_y);
-                    if (stick_y != 0.0f) {
-                        controller.NudgeGrabDepth(
-                            overlay_index,
-                            -stick_y * kGrabDepthSpeed);
+            if (!resize_armed) {
+                controller.UpdateGrabTransform(overlay_index, active_sample.pose_matrix);
+
+                if (right_device != vr::k_unTrackedDeviceIndexInvalid) {
+                    ControllerInputSample right_stick_sample{};
+                    if (PollController(right_device, right_stick_sample)) {
+                        const float stick_y = ApplyStickDeadzone(right_stick_sample.joystick_y);
+                        if (stick_y != 0.0f) {
+                            controller.NudgeGrabDepth(
+                                overlay_index,
+                                -stick_y * kGrabDepthSpeed);
+                        }
                     }
                 }
             }
@@ -521,9 +531,19 @@ DesktopGrabUpdate OverlayInputHandler::UpdateDesktopGrab(
                 controller.State(overlay_index).width_meters != width_before;
         }
     } else if (state.visible) {
-        const bool right_edge = right_grip_engaged && !right_grip_was_pressed_;
+        const bool right_edge =
+            right_ok &&
+            DesktopGrabBeginEligible(
+                right_grip_engaged && !right_grip_was_pressed_,
+                right_sample.grip_value,
+                right_sample.trigger_pressed);
         const bool left_edge =
-            !skip_left_grab_begin && left_grip_engaged && !left_grip_was_pressed_;
+            left_ok &&
+            !skip_left_grab_begin &&
+            DesktopGrabBeginEligible(
+                left_grip_engaged && !left_grip_was_pressed_,
+                left_sample.grip_value,
+                left_sample.trigger_pressed);
 
         uint32_t begin_device = vr::k_unTrackedDeviceIndexInvalid;
         const vro::ControllerInputSample* begin_sample = nullptr;

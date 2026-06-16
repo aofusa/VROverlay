@@ -82,6 +82,10 @@ public:
         bool skip_left_grab_begin) noexcept;
 
     [[nodiscard]] static bool GripEngaged(float grip_value, bool was_engaged) noexcept;
+    [[nodiscard]] static bool DesktopGrabBeginEligible(
+        bool grip_edge,
+        float grip_value,
+        bool trigger_pressed) noexcept;
     [[nodiscard]] bool LeftGripEngaged() const noexcept { return left_grip_engaged_; }
     [[nodiscard]] bool LeftGripWasEngaged() const noexcept { return left_grip_was_pressed_; }
 
