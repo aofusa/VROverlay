@@ -336,8 +336,17 @@ void OpenVRThreadProc(
                 }
             }
 
-            const bool passive_mouse_follow =
-                desktop_mouse.IsTracking() && !desktop_mouse.IsMouseDown();
+            bool passive_mouse_follow = false;
+            if (desktop_mouse.IsTracking()) {
+                if (desktop_interaction_owner == vr::k_unTrackedDeviceIndexInvalid) {
+                    passive_mouse_follow = true;
+                } else {
+                    vro::ControllerInputSample owner_sample{};
+                    passive_mouse_follow =
+                        input.PollController(desktop_interaction_owner, owner_sample) &&
+                        !owner_sample.trigger_pressed;
+                }
+            }
 
             ProcessHudInput(
                 vr,
