@@ -58,7 +58,7 @@ public:
     void UpdateGrabResize(
         size_t index,
         const vr::HmdMatrix34_t& controller_world,
-        bool trigger_pressed) noexcept;
+        bool resize_armed) noexcept;
     void EndGrab(size_t index, const GrabReleaseContext& release = {}) noexcept;
     void SyncToConfig(size_t index, OverlayConfig& config) const noexcept;
 

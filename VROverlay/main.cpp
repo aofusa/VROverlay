@@ -1,4 +1,5 @@
 #include "CaptureEngine/CaptureRouter.h"
+#include "CaptureEngine/MonitorInfo.h"
 #include "Config/ConfigManager.h"
 #include "Config/OverlayAttach.h"
 #include "GPU/D3D12Device.h"
@@ -146,7 +147,12 @@ void ProcessHudInput(
         vr.SetWristHudVisible(true);
     }
 
-    if (config.wrist_hud.enabled && vr.WristHudHandle() != vr::k_ulOverlayHandleInvalid) {
+    const bool desktop_grab_active =
+        hud_model.selected_overlay < controller.Count() &&
+        controller.State(hud_model.selected_overlay).grab_active;
+
+    if (config.wrist_hud.enabled && !desktop_grab_active &&
+        vr.WristHudHandle() != vr::k_ulOverlayHandleInvalid) {
         vro::HudPointerSample pointer{};
         uint32_t aim_device = vr::k_unTrackedDeviceIndexInvalid;
         static_cast<void>(input.RaycastHudPointerBest(
@@ -390,9 +396,11 @@ int RunVROverlay(HINSTANCE instance) {
     LogAdapterInfo(device);
     vro::log::Info("D3D12 initialized");
 
-    vro::log::Info("Initializing resource pool (1920x1080)...");
+    const uint32_t pool_width = vro::ChoosePoolWidth(config.overlays.data(), config.overlays.size());
+    const uint32_t pool_height = vro::ChoosePoolHeight(config.overlays.data(), config.overlays.size());
+    vro::log::Info("Initializing resource pool (%ux%u)...", pool_width, pool_height);
     vro::ResourcePool pool(device);
-    if (!pool.Initialize(1920, 1080)) {
+    if (!pool.Initialize(pool_width, pool_height)) {
         LogFatalAndExit(L"Resource pool initialization failed.", 1);
     }
     vro::log::Info("Resource pool initialized");

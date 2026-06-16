@@ -200,7 +200,7 @@ void OverlayController::NudgeGrabDepth(size_t index, float delta_meters) noexcep
 void OverlayController::UpdateGrabResize(
     size_t index,
     const vr::HmdMatrix34_t& controller_world,
-    bool trigger_pressed) noexcept {
+    bool resize_armed) noexcept {
     if (index >= states_.size() || !states_[index].grab_active) {
         return;
     }
@@ -210,7 +210,7 @@ void OverlayController::UpdateGrabResize(
     constexpr float kResizeSensitivity = 2.5f;
 
     const float forward_pos = ProjectOntoAxis(controller_world, 2);
-    if (!trigger_pressed) {
+    if (!resize_armed) {
         state.grab_resize_tracking = false;
         return;
     }

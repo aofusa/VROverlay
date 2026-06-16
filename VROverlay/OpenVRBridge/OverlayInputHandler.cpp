@@ -10,11 +10,12 @@ namespace vro {
 namespace {
 
 constexpr float kWristHudTextureAspect = 512.0f / 256.0f;
-constexpr float kGripPressThreshold = 0.35f;
-constexpr float kGripReleaseThreshold = 0.25f;
+constexpr float kGripPressThreshold = 0.18f;
+constexpr float kGripReleaseThreshold = 0.08f;
+constexpr float kGripResizeThreshold = 0.45f;
 constexpr float kTriggerPressThreshold = 0.35f;
-constexpr float kStickDeadzone = 0.15f;
-constexpr float kGrabDepthSpeed = 0.008f;
+constexpr float kStickDeadzone = 0.12f;
+constexpr float kGrabDepthSpeed = 0.025f;
 
 struct Vec3 {
     float x = 0.0f;
@@ -272,14 +273,18 @@ bool OverlayInputHandler::GripEngaged(float grip_value, bool was_engaged) noexce
 }
 
 float ReadJoystickY(const vr::VRControllerState_t& state) noexcept {
-    float y = state.rAxis[2].y;
-    if (std::fabs(y) < 1e-3f) {
-        y = state.rAxis[3].y;
+    float best_y = 0.0f;
+    float best_mag_sq = 0.0f;
+    for (uint32_t axis = 0; axis < 5; ++axis) {
+        const float x = state.rAxis[axis].x;
+        const float y = state.rAxis[axis].y;
+        const float mag_sq = x * x + y * y;
+        if (mag_sq > best_mag_sq) {
+            best_mag_sq = mag_sq;
+            best_y = y;
+        }
     }
-    if (std::fabs(y) < 1e-3f) {
-        y = state.rAxis[1].y;
-    }
-    return y;
+    return best_y;
 }
 
 float ReadGripValue(const vr::VRControllerState_t& state) noexcept {
@@ -324,11 +329,11 @@ bool OverlayInputHandler::PollController(
     out.grip_pressed = out.grip_value >= kGripPressThreshold;
     const auto& device_pose = poses[device_index];
     out.pose = ExtractPosition(device_pose);
-    out.pose_valid = out.pose.valid;
+    out.pose_valid = out.pose.valid && device_pose.bPoseIsValid;
     if (out.pose_valid) {
         out.pose_matrix = device_pose.mDeviceToAbsoluteTracking;
     }
-    return out.pose_valid;
+    return true;
 }
 
 bool OverlayInputHandler::RaycastHudPointer(
@@ -487,15 +492,24 @@ DesktopGrabUpdate OverlayInputHandler::UpdateDesktopGrab(
         } else if (active_sample.pose_valid) {
             const float width_before = controller.State(overlay_index).width_meters;
             controller.UpdateGrabTransform(overlay_index, active_sample.pose_matrix);
+            const bool resize_armed =
+                active_grip_engaged &&
+                active_sample.grip_value >= kGripResizeThreshold &&
+                active_sample.trigger_pressed;
             controller.UpdateGrabResize(
                 overlay_index,
                 active_sample.pose_matrix,
-                active_sample.trigger_pressed);
+                resize_armed);
 
-            if (right_ok) {
-                const float stick_y = ApplyStickDeadzone(right_sample.joystick_y);
-                if (stick_y != 0.0f) {
-                    controller.NudgeGrabDepth(overlay_index, stick_y * kGrabDepthSpeed);
+            if (right_device != vr::k_unTrackedDeviceIndexInvalid) {
+                ControllerInputSample right_stick_sample{};
+                if (PollController(right_device, right_stick_sample)) {
+                    const float stick_y = ApplyStickDeadzone(right_stick_sample.joystick_y);
+                    if (stick_y != 0.0f) {
+                        controller.NudgeGrabDepth(
+                            overlay_index,
+                            -stick_y * kGrabDepthSpeed);
+                    }
                 }
             }
 

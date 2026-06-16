@@ -124,16 +124,16 @@ int test_overlay_controller() {
         "legacy hand attach z normalized");
 
     failed += expect(
-        vro::OverlayInputHandler::GripEngaged(0.40f, false),
+        vro::OverlayInputHandler::GripEngaged(0.25f, false),
         "grip press threshold");
     failed += expect(
-        !vro::OverlayInputHandler::GripEngaged(0.20f, false),
+        !vro::OverlayInputHandler::GripEngaged(0.10f, false),
         "grip below press threshold");
     failed += expect(
-        vro::OverlayInputHandler::GripEngaged(0.30f, true),
+        vro::OverlayInputHandler::GripEngaged(0.12f, true),
         "grip hysteresis hold");
     failed += expect(
-        !vro::OverlayInputHandler::GripEngaged(0.10f, true),
+        !vro::OverlayInputHandler::GripEngaged(0.05f, true),
         "grip release threshold");
 
     controller.MutableState(0).attach = vro::HandAttachMode::RightPalm;
@@ -142,8 +142,16 @@ int test_overlay_controller() {
     controller.NudgeGrabDepth(0, 0.05f);
     failed += expect(controller.State(0).world_z > 0.04f, "grab depth nudge");
 
-    const float width_before = controller.State(0).width_meters;
     auto resize_pose = vro::IdentityTransform();
+    controller.MutableState(0).grab_active = false;
+    const float width_idle = controller.State(0).width_meters;
+    controller.UpdateGrabResize(0, resize_pose, true);
+    failed += expect(
+        controller.State(0).width_meters == width_idle,
+        "grab resize ignored when not grabbing");
+
+    controller.MutableState(0).grab_active = true;
+    const float width_before = controller.State(0).width_meters;
     controller.UpdateGrabResize(0, resize_pose, true);
     vro::TranslateAlongLocalAxis(resize_pose, 2, 0.1f);
     controller.UpdateGrabResize(0, resize_pose, true);

@@ -102,6 +102,7 @@ set(SOURCES
     StartupGate.cpp
     main.cpp
     CaptureEngine/DXGICapture.cpp
+    CaptureEngine/MonitorInfo.cpp
     CaptureEngine/WGCCapture.cpp
     CaptureEngine/CaptureRouter.cpp
     GPU/D3D11SharedBridge.cpp
