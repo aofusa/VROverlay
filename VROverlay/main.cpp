@@ -137,7 +137,9 @@ void ProcessHudInput(
     const vro::WristHudModel& hud_model,
     SyncOverlayContext& sync_ctx,
     vro::HudPointerVisual& hud_visual,
-    bool& left_grip_was_pressed) {
+    bool& left_grip_was_pressed,
+    uint32_t desktop_pointer_device,
+    bool desktop_pointer_valid) {
     auto& config = sync_ctx.config;
     const uint32_t left = vr.LeftControllerIndex();
     const uint32_t right = vr.RightControllerIndex();
@@ -196,7 +198,13 @@ void ProcessHudInput(
     const size_t overlay_index = hud_model.selected_overlay;
     if (overlay_index < controller.Count()) {
         const auto grab_update = input.UpdateDesktopGrab(
-            controller, overlay_index, left, right, skip_left_grab_begin);
+            controller,
+            overlay_index,
+            left,
+            right,
+            skip_left_grab_begin,
+            desktop_pointer_device,
+            desktop_pointer_valid);
         switch (grab_update.action) {
             case vro::DesktopGrabAction::Begin: {
                 vr::HmdMatrix34_t overlay_world{};
@@ -291,22 +299,12 @@ void OpenVRThreadProc(
                     config.wrist_hud.show_time);
             }
 
-            ProcessHudInput(
-                vr,
-                controller,
-                input,
-                hud_interaction,
-                hud_model,
-                sync_ctx,
-                hud_visual,
-                left_grip_was_pressed);
-
             vro::HudPointerSample desktop_pointer{};
+            uint32_t desktop_pointer_device = vr::k_unTrackedDeviceIndexInvalid;
             const size_t desktop_index = hud_model.selected_overlay;
             if (desktop_index < controller.Count()) {
                 const auto& desktop_state = controller.State(desktop_index);
-                uint32_t aim_device = vr::k_unTrackedDeviceIndexInvalid;
-                if (desktop_state.visible && !desktop_state.grab_active) {
+                if (desktop_state.visible) {
                     const float desktop_aspect =
                         pool.Width() / static_cast<float>(pool.Height());
                     static_cast<void>(input.RaycastOverlayPointerBest(
@@ -315,8 +313,23 @@ void OpenVRThreadProc(
                         vr.LeftControllerIndex(),
                         vr.RightControllerIndex(),
                         desktop_pointer,
-                        aim_device));
+                        desktop_pointer_device));
                 }
+            }
+
+            ProcessHudInput(
+                vr,
+                controller,
+                input,
+                hud_interaction,
+                hud_model,
+                sync_ctx,
+                hud_visual,
+                left_grip_was_pressed,
+                desktop_pointer_device,
+                desktop_pointer.valid);
+
+            if (desktop_index < controller.Count()) {
 
                 if (desktop_index != desktop_mouse_overlay) {
                     desktop_mouse_overlay = desktop_index;
@@ -338,8 +351,8 @@ void OpenVRThreadProc(
 
                     bool trigger_pressed = false;
                     vro::ControllerInputSample aim_sample{};
-                    if (aim_device != vr::k_unTrackedDeviceIndexInvalid &&
-                        input.PollController(aim_device, aim_sample)) {
+                    if (desktop_pointer_device != vr::k_unTrackedDeviceIndexInvalid &&
+                        input.PollController(desktop_pointer_device, aim_sample)) {
                         trigger_pressed = aim_sample.trigger_pressed;
                     }
                     desktop_mouse.UpdatePointer(

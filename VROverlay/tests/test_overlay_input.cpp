@@ -58,16 +58,19 @@ int test_overlay_input() {
         "attach slider mode");
 
     failed += expect(
-        vro::OverlayInputHandler::DesktopGrabBeginEligible(true, 0.05f, false),
+        vro::OverlayInputHandler::DesktopGrabBeginEligible(true, 0.05f, false, 0.0f),
         "grab begin with light grip");
     failed += expect(
-        !vro::OverlayInputHandler::DesktopGrabBeginEligible(true, 0.04f, false),
+        !vro::OverlayInputHandler::DesktopGrabBeginEligible(true, 0.04f, false, 0.0f),
         "grab begin blocked below light grip");
     failed += expect(
-        !vro::OverlayInputHandler::DesktopGrabBeginEligible(true, 0.50f, true),
+        !vro::OverlayInputHandler::DesktopGrabBeginEligible(true, 0.50f, true, 0.50f),
         "grab begin blocked while trigger held");
     failed += expect(
-        !vro::OverlayInputHandler::DesktopGrabBeginEligible(false, 0.50f, false),
+        !vro::OverlayInputHandler::DesktopGrabBeginEligible(true, 0.50f, false, 0.20f),
+        "grab begin blocked while trigger axis deflected");
+    failed += expect(
+        !vro::OverlayInputHandler::DesktopGrabBeginEligible(false, 0.50f, false, 0.0f),
         "grab begin requires grip edge");
 
     const std::array<int32_t, vr::k_unControllerStateAxisCount> knuckles_axes{
@@ -137,17 +140,20 @@ int test_overlay_input() {
         "trackpad tap without analog deflection blocked");
 
     failed += expect(
-        vro::OverlayInputHandler::DesktopGrabResizeArmed(true, 0.50f, 0.0f),
+        vro::OverlayInputHandler::DesktopGrabResizeArmed(true, 0.50f, 0.0f, false),
         "resize armed with firm grip");
     failed += expect(
-        !vro::OverlayInputHandler::DesktopGrabResizeArmed(true, 0.20f, 0.0f),
+        !vro::OverlayInputHandler::DesktopGrabResizeArmed(true, 0.20f, 0.0f, false),
         "resize blocked with light grip");
     failed += expect(
-        !vro::OverlayInputHandler::DesktopGrabResizeArmed(true, 0.50f, 0.75f),
+        !vro::OverlayInputHandler::DesktopGrabResizeArmed(true, 0.50f, 0.75f, false),
         "resize blocked while stick moved");
     failed += expect(
-        !vro::OverlayInputHandler::DesktopGrabResizeArmed(false, 0.50f, 0.0f),
+        !vro::OverlayInputHandler::DesktopGrabResizeArmed(false, 0.50f, 0.0f, false),
         "resize blocked without trigger");
+    failed += expect(
+        !vro::OverlayInputHandler::DesktopGrabResizeArmed(true, 0.50f, 0.0f, true),
+        "resize blocked while overlay pointer active");
 
     vr::VRControllerState_t dpad_state{};
     dpad_state.ulButtonPressed = vr::ButtonMaskFromId(vr::k_EButton_DPad_Up);
