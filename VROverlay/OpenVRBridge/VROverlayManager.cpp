@@ -204,6 +204,34 @@ bool VROverlayManager::TryGetOverlayWorldTransform(
     return false;
 }
 
+bool VROverlayManager::TryGetWristHudWorldTransform(vr::HmdMatrix34_t& out) const noexcept {
+    if (!available_ || wrist_handle_ == vr::k_ulOverlayHandleInvalid) {
+        return false;
+    }
+    auto* overlay = vr::VROverlay();
+    if (!overlay) {
+        return false;
+    }
+
+    vr::TrackedDeviceIndex_t device = vr::k_unTrackedDeviceIndexInvalid;
+    vr::HmdMatrix34_t device_to_overlay{};
+    if (overlay->GetOverlayTransformTrackedDeviceRelative(
+            wrist_handle_, &device, &device_to_overlay) != vr::VROverlayError_None ||
+        device == vr::k_unTrackedDeviceIndexInvalid) {
+        return false;
+    }
+
+    std::array<vr::TrackedDevicePose_t, vr::k_unMaxTrackedDeviceCount> poses{};
+    vr::VRSystem()->GetDeviceToAbsoluteTrackingPose(
+        vr::TrackingUniverseStanding, 0.0f, poses.data(), vr::k_unMaxTrackedDeviceCount);
+    if (!poses[device].bPoseIsValid) {
+        return false;
+    }
+
+    out = Multiply34(poses[device].mDeviceToAbsoluteTracking, device_to_overlay);
+    return true;
+}
+
 void VROverlayManager::ApplyGrabTransform(size_t index, const OverlayRuntimeState& state) {
     if (!available_ || index >= overlays_.size() || !state.grab_active) {
         return;

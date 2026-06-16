@@ -28,6 +28,7 @@ set(TEST_SOURCES
     ../OpenVRBridge/OverlayPlacement.cpp
     ../OpenVRBridge/OverlayInputHandler.cpp
     ../UI/WristHudLayout.cpp
+    ../UI/WristHudDebug.cpp
     ../UI/HudPointerInteraction.cpp
     ../GPU/WristHudFont.cpp
     ../GPU/ShaderCompiler.cpp
