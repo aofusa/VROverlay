@@ -132,25 +132,35 @@ void ProcessHudInput(
     vro::HudPointerVisual& hud_visual,
     bool& left_grip_was_pressed) {
     const uint32_t left = vr.LeftControllerIndex();
-    vro::ControllerInputSample sample{};
-    if (!input.PollController(left, sample)) {
-        left_grip_was_pressed = false;
-        hud_visual = {};
-        return;
-    }
+    const uint32_t right = vr.RightControllerIndex();
+    vro::ControllerInputSample left_sample{};
+    const bool left_ok = input.PollController(left, left_sample);
 
-    if (!config.wrist_hud.enabled && sample.grip_pressed && !left_grip_was_pressed) {
+    if (!config.wrist_hud.enabled && left_ok && left_sample.grip_pressed && !left_grip_was_pressed) {
         config.wrist_hud.enabled = true;
         vr.SetWristHudVisible(true);
     }
 
     if (config.wrist_hud.enabled && vr.WristHudHandle() != vr::k_ulOverlayHandleInvalid) {
         vro::HudPointerSample pointer{};
-        static_cast<void>(input.RaycastHudPointer(vr.WristHudHandle(), left, pointer));
+        uint32_t aim_device = vr::k_unTrackedDeviceIndexInvalid;
+        static_cast<void>(input.RaycastHudPointerBest(
+            vr.WristHudHandle(), left, right, pointer, aim_device));
+
+        bool trigger_pressed = false;
+        if (aim_device != vr::k_unTrackedDeviceIndexInvalid) {
+            vro::ControllerInputSample aim_sample{};
+            if (input.PollController(aim_device, aim_sample)) {
+                trigger_pressed = aim_sample.trigger_pressed;
+            }
+        } else if (left_ok) {
+            trigger_pressed = left_sample.trigger_pressed;
+        }
+
         const auto result = hud_interaction.Update(
             hud_model,
             pointer,
-            sample.trigger_pressed,
+            trigger_pressed,
             controller,
             hud_model.selected_overlay,
             config.wrist_hud.enabled);
@@ -166,7 +176,7 @@ void ProcessHudInput(
         hud_visual = {};
     }
 
-    left_grip_was_pressed = sample.grip_pressed;
+    left_grip_was_pressed = left_ok && left_sample.grip_pressed;
 
     const size_t overlay_index = hud_model.selected_overlay;
     if (overlay_index >= controller.Count()) {
@@ -406,7 +416,7 @@ int RunVROverlay(HINSTANCE instance) {
             1);
     }
     vro::log::Info(
-        "VROverlay ready. Aim left controller at wrist HUD, hold trigger and slide to adjust.");
+        "VROverlay ready. Aim right controller at left wrist HUD, hold trigger and slide to adjust.");
     tray.SetMenuCallback([&](UINT cmd) {
         if (cmd == vro::SystemTray::CMD_EXIT) {
             g_running = false;

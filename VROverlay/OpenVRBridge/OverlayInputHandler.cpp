@@ -104,7 +104,8 @@ bool TryOpenVrRaycast(
 bool TryManualRaycast(
     vr::IVROverlay* overlay,
     vr::VROverlayHandle_t wrist_handle,
-    const vr::TrackedDevicePose_t& pose,
+    const vr::TrackedDevicePose_t& ray_pose,
+    const vr::TrackedDevicePose_t& attach_pose,
     HudPointerSample& out) noexcept {
     vr::TrackedDeviceIndex_t tracked_device = vr::k_unTrackedDeviceIndexInvalid;
     vr::HmdMatrix34_t device_to_overlay{};
@@ -117,14 +118,14 @@ bool TryManualRaycast(
     overlay->GetOverlayWidthInMeters(wrist_handle, &width_meters);
     const float height_meters = width_meters / kWristHudTextureAspect;
 
-    const vr::HmdMatrix34_t world =
-        Multiply34(pose.mDeviceToAbsoluteTracking, device_to_overlay);
-    const Vec3 origin = Origin(world);
-    const Vec3 axis_x = Normalize(AxisX(world));
-    const Vec3 axis_y = Normalize(AxisY(world));
-    const Vec3 normal = Normalize(Scale(AxisZ(world), -1.0f));
+    const vr::HmdMatrix34_t overlay_world =
+        Multiply34(attach_pose.mDeviceToAbsoluteTracking, device_to_overlay);
+    const Vec3 origin = Origin(overlay_world);
+    const Vec3 axis_x = Normalize(AxisX(overlay_world));
+    const Vec3 axis_y = Normalize(AxisY(overlay_world));
+    const Vec3 normal = Normalize(Scale(AxisZ(overlay_world), -1.0f));
 
-    const auto& m = pose.mDeviceToAbsoluteTracking;
+    const auto& m = ray_pose.mDeviceToAbsoluteTracking;
     const Vec3 ray_origin = {m.m[0][3], m.m[1][3], m.m[2][3]};
     const Vec3 ray_dir = Normalize(Scale(AxisZ(m), -1.0f));
     if (Length(ray_dir) < 1e-4f) {
@@ -137,7 +138,7 @@ bool TryManualRaycast(
     }
 
     const float t = Dot(Sub(origin, ray_origin), normal) / denom;
-    if (t < 0.0f || t > 2.0f) {
+    if (t < 0.0f || t > 3.0f) {
         return false;
     }
 
@@ -156,6 +157,18 @@ bool TryManualRaycast(
     out.u = std::clamp(u, 0.0f, 1.0f);
     out.v = std::clamp(v, 0.0f, 1.0f);
     return true;
+}
+
+bool RaycastFromPose(
+    vr::IVROverlay* overlay,
+    vr::VROverlayHandle_t wrist_handle,
+    const vr::TrackedDevicePose_t& ray_pose,
+    const vr::TrackedDevicePose_t& attach_pose,
+    HudPointerSample& out) noexcept {
+    if (TryOpenVrRaycast(overlay, wrist_handle, ray_pose, out)) {
+        return true;
+    }
+    return TryManualRaycast(overlay, wrist_handle, ray_pose, attach_pose, out);
 }
 
 }  // namespace
@@ -223,24 +236,51 @@ bool OverlayInputHandler::RaycastHudPointer(
     uint32_t device_index,
     HudPointerSample& out) const noexcept {
     out = {};
-    if (!vr::VROverlay() || wrist_handle == vr::k_ulOverlayHandleInvalid ||
-        device_index == vr::k_unTrackedDeviceIndexInvalid) {
+    uint32_t ignored = vr::k_unTrackedDeviceIndexInvalid;
+    return RaycastHudPointerBest(wrist_handle, device_index, device_index, out, ignored) &&
+           ignored == device_index;
+}
+
+bool OverlayInputHandler::RaycastHudPointerBest(
+    vr::VROverlayHandle_t wrist_handle,
+    uint32_t left_device,
+    uint32_t right_device,
+    HudPointerSample& out,
+    uint32_t& out_device) const noexcept {
+    out = {};
+    out_device = vr::k_unTrackedDeviceIndexInvalid;
+    if (!vr::VROverlay() || wrist_handle == vr::k_ulOverlayHandleInvalid) {
         return false;
     }
 
     std::array<vr::TrackedDevicePose_t, vr::k_unMaxTrackedDeviceCount> poses{};
     vr::VRSystem()->GetDeviceToAbsoluteTrackingPose(
         vr::TrackingUniverseStanding, 0.0f, poses.data(), vr::k_unMaxTrackedDeviceCount);
-    const auto& pose = poses[device_index];
-    if (!pose.bPoseIsValid) {
+
+    vr::TrackedDeviceIndex_t attach_device = vr::k_unTrackedDeviceIndexInvalid;
+    vr::HmdMatrix34_t ignored_transform{};
+    vr::VROverlay()->GetOverlayTransformTrackedDeviceRelative(
+        wrist_handle, &attach_device, &ignored_transform);
+    if (attach_device == vr::k_unTrackedDeviceIndexInvalid ||
+        !poses[attach_device].bPoseIsValid) {
         return false;
     }
+    const auto& attach_pose = poses[attach_device];
 
+    const uint32_t candidates[2] = {right_device, left_device};
     auto* overlay = vr::VROverlay();
-    if (TryOpenVrRaycast(overlay, wrist_handle, pose, out)) {
-        return true;
+    for (const uint32_t device : candidates) {
+        if (device == vr::k_unTrackedDeviceIndexInvalid || !poses[device].bPoseIsValid) {
+            continue;
+        }
+        HudPointerSample sample{};
+        if (RaycastFromPose(overlay, wrist_handle, poses[device], attach_pose, sample)) {
+            out = sample;
+            out_device = device;
+            return true;
+        }
     }
-    return TryManualRaycast(overlay, wrist_handle, pose, out);
+    return false;
 }
 
 void OverlayInputHandler::UpdateGrab(
