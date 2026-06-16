@@ -369,14 +369,14 @@ bool WristHUDRenderer::UpdateTexture(
     }
 
     std::vector<uint32_t> pixels(width_ * height_, 0xC0202030);
-    uint32_t y = 8;
+    uint32_t y = kHudTextOriginY;
     for (const auto& line : model.lines) {
         uint32_t x = 8;
         for (wchar_t ch : line.text) {
             DrawGlyph(ch, x, y, pixels.data(), width_);
             x += 8;
         }
-        y += static_cast<uint32_t>(16 + line.y_offset);
+        y += static_cast<uint32_t>(kHudTextLineAdvance + line.y_offset);
     }
 
     DrawPointerOverlay(pixels.data(), model, pointer);

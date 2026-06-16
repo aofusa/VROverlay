@@ -54,6 +54,14 @@ struct WristHudModel {
     size_t selected_overlay = 0;
 };
 
+constexpr uint32_t kHudTextureHeight = 256;
+constexpr uint32_t kHudTextOriginY = 8;
+constexpr uint32_t kHudTextLineAdvance = 16;
+constexpr float kHudTextureVScale = 255.0f;
+
+void HudLineRowUv(size_t line_index, float& y0, float& y1) noexcept;
+[[nodiscard]] float HudLineCenterV(size_t line_index) noexcept;
+
 [[nodiscard]] std::wstring FormatBatteryLine(const BatteryState& battery);
 [[nodiscard]] WristHudModel BuildWristHudModel(
     const ClockState& clock,

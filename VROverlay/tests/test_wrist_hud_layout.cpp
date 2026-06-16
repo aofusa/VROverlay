@@ -40,10 +40,10 @@ int test_wrist_hud_layout() {
     failed += expect(!model.rows.empty(), "hud parameter rows");
     failed += expect(model.lines.back().text == L"AIM POINT TRIG SLIDE", "hud help line");
 
-    const auto hit_visible = vro::HitTestHudParameter(model, 0.5f, 0.46f);
+    const auto hit_visible = vro::HitTestHudParameter(model, 0.5f, vro::HudLineCenterV(3));
     failed += expect(hit_visible == vro::HudParameter::Visible, "visible row hit");
 
-    const auto hit_hud = vro::HitTestHudParameter(model, 0.5f, 0.86f);
+    const auto hit_hud = vro::HitTestHudParameter(model, 0.5f, vro::HudLineCenterV(7));
     failed += expect(hit_hud == vro::HudParameter::HudPanel, "hud row hit");
 
     failed += expect(vro::IsGlyphSupported(L'M'), "glyph M supported");

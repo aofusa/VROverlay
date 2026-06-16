@@ -29,6 +29,22 @@ void AddParameterRow(
     model.rows.push_back({parameter, 0.04f, y0, 0.96f, y1});
 }
 
+void AddParameterRowForLine(
+    WristHudModel& model,
+    HudParameter parameter,
+    size_t line_index) {
+    float y0 = 0.0f;
+    float y1 = 0.0f;
+    HudLineRowUv(line_index, y0, y1);
+    AddParameterRow(model, parameter, y0, y1);
+}
+
+size_t AppendHudLine(WristHudModel& model, HudTextLine line) {
+    const size_t index = model.lines.size();
+    model.lines.push_back(std::move(line));
+    return index;
+}
+
 std::wstring OverlayShortName(const std::wstring& name) {
     std::wstring out;
     out.reserve(name.size());
@@ -51,6 +67,21 @@ std::wstring OverlayShortName(const std::wstring& name) {
 }
 
 }  // namespace
+
+void HudLineRowUv(size_t line_index, float& y0, float& y1) noexcept {
+    const float top =
+        static_cast<float>(kHudTextOriginY + line_index * kHudTextLineAdvance);
+    const float bottom = top + static_cast<float>(kHudTextLineAdvance);
+    y0 = top / kHudTextureVScale;
+    y1 = bottom / kHudTextureVScale;
+}
+
+float HudLineCenterV(size_t line_index) noexcept {
+    float y0 = 0.0f;
+    float y1 = 0.0f;
+    HudLineRowUv(line_index, y0, y1);
+    return (y0 + y1) * 0.5f;
+}
 
 std::wstring FormatBatteryLine(const BatteryState& battery) {
     if (!battery.present) {
@@ -208,38 +239,34 @@ WristHudModel BuildWristHudModel(
     const auto& state = controller.State(selected_overlay);
 
     if (show_time) {
-        model.lines.push_back({clock.time_hhmm});
+        AppendHudLine(model, {clock.time_hhmm});
     }
     if (show_battery) {
-        model.lines.push_back({FormatBatteryLine(battery)});
+        AppendHudLine(model, {FormatBatteryLine(battery)});
     }
 
-    model.lines.push_back({OverlayShortName(overlay_name)});
+    AppendHudLine(model, {OverlayShortName(overlay_name)});
 
-    model.lines.push_back({state.visible ? L"VISIBLE ON" : L"VISIBLE OFF"});
-    model.lines.push_back({std::wstring(L"ATTACH ") + HandAttachToString(state.attach)});
+    const size_t visible_line =
+        AppendHudLine(model, {state.visible ? L"VISIBLE ON" : L"VISIBLE OFF"});
+    const size_t attach_line =
+        AppendHudLine(model, {std::wstring(L"ATTACH ") + HandAttachToString(state.attach)});
 
     wchar_t opacity_line[24]{};
     const int opacity_pct = static_cast<int>(state.opacity * 100.0f + 0.5f);
     std::swprintf(opacity_line, 24, L"OPACITY %02d%%", opacity_pct);
-    model.lines.push_back({opacity_line});
+    const size_t opacity_line_index = AppendHudLine(model, {opacity_line});
 
-    model.lines.push_back({state.grab_active ? L"MOVE ON" : L"MOVE OFF"});
-    model.lines.push_back({hud_enabled ? L"HUD ON" : L"HUD OFF"});
-    model.lines.push_back({L"AIM POINT TRIG SLIDE"});
+    const size_t move_line =
+        AppendHudLine(model, {state.grab_active ? L"MOVE ON" : L"MOVE OFF"});
+    const size_t hud_line = AppendHudLine(model, {hud_enabled ? L"HUD ON" : L"HUD OFF"});
+    AppendHudLine(model, {L"AIM POINT TRIG SLIDE"});
 
-    constexpr float row_h = 0.10f;
-    constexpr float panel_top = 0.42f;
-    float row = panel_top;
-    AddParameterRow(model, HudParameter::Visible, row, row + row_h);
-    row += row_h;
-    AddParameterRow(model, HudParameter::Attach, row, row + row_h);
-    row += row_h;
-    AddParameterRow(model, HudParameter::Opacity, row, row + row_h);
-    row += row_h;
-    AddParameterRow(model, HudParameter::GrabMove, row, row + row_h);
-    row += row_h;
-    AddParameterRow(model, HudParameter::HudPanel, row, row + row_h);
+    AddParameterRowForLine(model, HudParameter::Visible, visible_line);
+    AddParameterRowForLine(model, HudParameter::Attach, attach_line);
+    AddParameterRowForLine(model, HudParameter::Opacity, opacity_line_index);
+    AddParameterRowForLine(model, HudParameter::GrabMove, move_line);
+    AddParameterRowForLine(model, HudParameter::HudPanel, hud_line);
 
     return model;
 }

@@ -29,10 +29,12 @@ int test_hud_pointer_interaction() {
         clock, battery, controller, L"MainDesktop", 0, true, false, true);
 
     failed += expect(
-        vro::HitTestHudParameter(model, 0.5f, 0.46f) == vro::HudParameter::Visible,
+        vro::HitTestHudParameter(model, 0.5f, vro::HudLineCenterV(2)) ==
+            vro::HudParameter::Visible,
         "pointer hits visible row");
     failed += expect(
-        vro::HitTestHudParameter(model, 0.5f, 0.66f) == vro::HudParameter::Opacity,
+        vro::HitTestHudParameter(model, 0.5f, vro::HudLineCenterV(4)) ==
+            vro::HudParameter::Opacity,
         "pointer hits opacity row");
 
     failed += expect(
@@ -43,7 +45,8 @@ int test_hud_pointer_interaction() {
         "attach slider high");
 
     vro::HudPointerInteraction interaction;
-    const vro::HudPointerSample pointer{.valid = true, .u = 0.8f, .v = 0.66f};
+    const vro::HudPointerSample pointer{
+        .valid = true, .u = 0.8f, .v = vro::HudLineCenterV(4)};
     auto result = interaction.Update(model, pointer, true, controller, 0, true);
     failed += expect(result.overlay_dirty, "dragging opacity marks dirty");
     failed += expect(controller.State(0).opacity > 0.7f, "opacity slider value");
