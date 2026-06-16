@@ -12,7 +12,7 @@ namespace {
 constexpr float kWristHudTextureAspect = 512.0f / 256.0f;
 constexpr float kGripPressThreshold = 0.04f;
 constexpr float kGripReleaseThreshold = 0.02f;
-constexpr float kGripGrabBeginThreshold = 0.04f;
+constexpr float kGripGrabBeginThreshold = 0.45f;
 constexpr float kGripResizeThreshold = 0.45f;
 constexpr float kTriggerPressThreshold = 0.35f;
 constexpr float kStickDeadzone = 0.12f;
@@ -281,18 +281,7 @@ bool OverlayInputHandler::DesktopGrabBeginEligible(
 }
 
 float ReadJoystickY(const vr::VRControllerState_t& state) noexcept {
-    float best_y = 0.0f;
-    float best_mag_sq = 0.0f;
-    for (uint32_t axis = 0; axis < 5; ++axis) {
-        const float x = state.rAxis[axis].x;
-        const float y = state.rAxis[axis].y;
-        const float mag_sq = x * x + y * y;
-        if (mag_sq > best_mag_sq) {
-            best_mag_sq = mag_sq;
-            best_y = y;
-        }
-    }
-    return best_y;
+    return state.rAxis[vr::k_eControllerAxis_Joystick].y;
 }
 
 float ReadGripValue(const vr::VRControllerState_t& state) noexcept {
@@ -500,15 +489,18 @@ DesktopGrabUpdate OverlayInputHandler::UpdateDesktopGrab(
         } else if (active_sample.pose_valid) {
             const float width_before = controller.State(overlay_index).width_meters;
             const bool resize_armed =
-                active_grip_engaged &&
                 active_sample.grip_value >= kGripResizeThreshold &&
                 active_sample.trigger_pressed;
-            controller.UpdateGrabResize(
-                overlay_index,
-                active_sample.pose_matrix,
-                resize_armed);
-
-            if (!resize_armed) {
+            if (resize_armed) {
+                controller.UpdateGrabResize(
+                    overlay_index,
+                    active_sample.pose_matrix,
+                    true);
+            } else {
+                controller.UpdateGrabResize(
+                    overlay_index,
+                    active_sample.pose_matrix,
+                    false);
                 controller.UpdateGrabTransform(overlay_index, active_sample.pose_matrix);
 
                 if (right_device != vr::k_unTrackedDeviceIndexInvalid) {
