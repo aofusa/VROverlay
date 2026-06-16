@@ -101,6 +101,14 @@ public:
     [[nodiscard]] static bool IsDigitalStickInput(
         const vr::VRControllerState_t& state,
         bool joystick_on_trackpad_slot) noexcept;
+    [[nodiscard]] static float ReadJoystickAxisY(
+        const vr::VRControllerState_t& state,
+        int joystick_axis,
+        bool joystick_on_trackpad_slot) noexcept;
+    [[nodiscard]] static bool DesktopGrabResizeArmed(
+        bool trigger_pressed,
+        float grip_value,
+        float stick_y) noexcept;
     [[nodiscard]] bool LeftGripEngaged() const noexcept { return left_grip_engaged_; }
     [[nodiscard]] bool LeftGripWasEngaged() const noexcept { return left_grip_was_pressed_; }
 

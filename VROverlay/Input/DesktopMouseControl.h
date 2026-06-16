@@ -17,6 +17,7 @@ private:
     MonitorDesktopRect rect_{};
     bool trigger_was_pressed_ = false;
     bool mouse_down_ = false;
+    bool tracking_ = false;
 };
 
 }  // namespace vro

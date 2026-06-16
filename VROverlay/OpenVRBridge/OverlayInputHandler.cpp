@@ -454,6 +454,30 @@ const LegacyControllerAxisLayout& ResolveLegacyControllerAxisLayout(
     return layout;
 }
 
+float OverlayInputHandler::ReadJoystickAxisY(
+    const vr::VRControllerState_t& state,
+    int joystick_axis,
+    bool joystick_on_trackpad_slot) noexcept {
+    if (joystick_axis < 0) {
+        return 0.0f;
+    }
+    const float axis_y = state.rAxis[joystick_axis].y;
+    if (IsDigitalStickInput(state, joystick_on_trackpad_slot) &&
+        std::fabs(axis_y) < kStickDeadzone) {
+        return 0.0f;
+    }
+    return axis_y;
+}
+
+bool OverlayInputHandler::DesktopGrabResizeArmed(
+    bool trigger_pressed,
+    float grip_value,
+    float stick_y) noexcept {
+    return trigger_pressed &&
+           grip_value >= kGripResizeThreshold &&
+           std::fabs(stick_y) < 1e-4f;
+}
+
 bool OverlayInputHandler::IsDigitalStickInput(
     const vr::VRControllerState_t& state,
     bool joystick_on_trackpad_slot) noexcept {
@@ -476,13 +500,10 @@ bool OverlayInputHandler::IsDigitalStickInput(
 float ReadJoystickY(
     const LegacyControllerAxisLayout& layout,
     const vr::VRControllerState_t& state) noexcept {
-    if (layout.joystick < 0) {
-        return 0.0f;
-    }
-    if (OverlayInputHandler::IsDigitalStickInput(state, layout.joystick_on_trackpad_slot)) {
-        return 0.0f;
-    }
-    return state.rAxis[layout.joystick].y;
+    return OverlayInputHandler::ReadJoystickAxisY(
+        state,
+        layout.joystick,
+        layout.joystick_on_trackpad_slot);
 }
 
 float ReadTriggerValue(
@@ -706,8 +727,10 @@ DesktopGrabUpdate OverlayInputHandler::UpdateDesktopGrab(
                     right_stick_y = ApplyStickDeadzone(right_stick_sample.joystick_y);
                 }
             }
-            const bool resize_armed =
-                active_sample.trigger_pressed && right_stick_y == 0.0f;
+            const bool resize_armed = DesktopGrabResizeArmed(
+                active_sample.trigger_pressed,
+                active_sample.grip_value,
+                right_stick_y);
             if (resize_armed) {
                 controller.UpdateGrabResize(
                     overlay_index,

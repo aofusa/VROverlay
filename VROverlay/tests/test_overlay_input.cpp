@@ -116,6 +116,38 @@ int test_overlay_input() {
     failed += expect(
         vro::OverlayInputHandler::IsDigitalStickInput(touchpad_click_state, true),
         "trackpad click blocked on index thumbstick slot");
+    failed += expect(
+        vro::OverlayInputHandler::ReadJoystickAxisY(touchpad_click_state, 0, true) == 1.0f,
+        "full stick deflection kept with trackpad click");
+
+    vr::VRControllerState_t joystick_click_state{};
+    joystick_click_state.ulButtonPressed =
+        vr::ButtonMaskFromId(vr::k_EButton_IndexController_JoyStick);
+    joystick_click_state.rAxis[0].y = -1.0f;
+    failed += expect(
+        vro::OverlayInputHandler::ReadJoystickAxisY(joystick_click_state, 0, false) == -1.0f,
+        "full stick deflection kept with joystick click");
+
+    vr::VRControllerState_t touchpad_tap_state{};
+    touchpad_tap_state.ulButtonPressed =
+        vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Touchpad);
+    touchpad_tap_state.rAxis[0].y = 0.02f;
+    failed += expect(
+        vro::OverlayInputHandler::ReadJoystickAxisY(touchpad_tap_state, 0, true) == 0.0f,
+        "trackpad tap without analog deflection blocked");
+
+    failed += expect(
+        vro::OverlayInputHandler::DesktopGrabResizeArmed(true, 0.50f, 0.0f),
+        "resize armed with firm grip");
+    failed += expect(
+        !vro::OverlayInputHandler::DesktopGrabResizeArmed(true, 0.20f, 0.0f),
+        "resize blocked with light grip");
+    failed += expect(
+        !vro::OverlayInputHandler::DesktopGrabResizeArmed(true, 0.50f, 0.75f),
+        "resize blocked while stick moved");
+    failed += expect(
+        !vro::OverlayInputHandler::DesktopGrabResizeArmed(false, 0.50f, 0.0f),
+        "resize blocked without trigger");
 
     vr::VRControllerState_t dpad_state{};
     dpad_state.ulButtonPressed = vr::ButtonMaskFromId(vr::k_EButton_DPad_Up);

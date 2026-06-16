@@ -43,7 +43,14 @@ void DesktopMouseControl::SetLeftButton(bool down) noexcept {
 
 void DesktopMouseControl::UpdatePointer(float u, float v, bool trigger_pressed) noexcept {
     if (trigger_pressed) {
+        tracking_ = true;
+    }
+
+    if (tracking_) {
         MoveToNormalized(u, v);
+    }
+
+    if (trigger_pressed) {
         if (!trigger_was_pressed_) {
             SetLeftButton(true);
         }
@@ -54,6 +61,7 @@ void DesktopMouseControl::UpdatePointer(float u, float v, bool trigger_pressed) 
 }
 
 void DesktopMouseControl::ResetPointer() noexcept {
+    tracking_ = false;
     if (trigger_was_pressed_ || mouse_down_) {
         SetLeftButton(false);
     }
