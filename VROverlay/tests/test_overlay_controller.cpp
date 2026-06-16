@@ -61,17 +61,29 @@ int test_overlay_controller() {
     failed += expect(
         controller.State(0).attach == vro::HandAttachMode::RightPalm,
         "grab keeps attach mode");
+    failed += expect(
+        controller.State(0).has_custom_attach_transform,
+        "hand grab stores custom attach transform");
     failed += expect(!controller.State(0).has_world_rotation, "hand grab clears world rotation");
 
-    const auto base = vro::HandAttachBaseTransform(vro::HandAttachMode::RightPalm);
-    auto device_to_overlay = base;
-    device_to_overlay.m[0][3] += controller.State(0).attach_offset_x;
-    device_to_overlay.m[1][3] += controller.State(0).attach_offset_y;
-    device_to_overlay.m[2][3] += controller.State(0).attach_offset_z;
+    const auto& device_to_overlay = controller.State(0).attach_transform;
     const auto recomposed = vro::Multiply34(controller_pose, device_to_overlay);
     failed += expect(Near(recomposed.m[0][3], controller.State(0).world_x), "hand grab offset x");
     failed += expect(Near(recomposed.m[1][3], controller.State(0).world_y), "hand grab offset y");
     failed += expect(Near(recomposed.m[2][3], controller.State(0).world_z), "hand grab offset z");
+
+    auto rotated_overlay = vro::IdentityTransform();
+    rotated_overlay.m[0][0] = 0.0f;
+    rotated_overlay.m[0][2] = 1.0f;
+    rotated_overlay.m[2][0] = -1.0f;
+    rotated_overlay.m[2][2] = 0.0f;
+    controller_pose = vro::IdentityTransform();
+    controller.BeginGrab(0, 1, controller_pose, rotated_overlay);
+    controller.EndGrab(0, release);
+    const auto rotated_recomposed = vro::Multiply34(controller_pose, controller.State(0).attach_transform);
+    failed += expect(Near(rotated_recomposed.m[0][0], rotated_overlay.m[0][0]), "hand grab rotation 00");
+    failed += expect(Near(rotated_recomposed.m[0][2], rotated_overlay.m[0][2]), "hand grab rotation 02");
+    failed += expect(Near(rotated_recomposed.m[2][0], rotated_overlay.m[2][0]), "hand grab rotation 20");
 
     controller.CycleAttachMode(0);
     failed += expect(

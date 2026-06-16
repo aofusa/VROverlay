@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstdio>
 #include <fstream>
 #include <sstream>
 
@@ -164,6 +165,19 @@ bool ConfigManager::ParseIni(std::wstring_view content, AppConfig& out) {
                 ParseFloat(it->second, oc.place_z);
                 oc.has_custom_placement = true;
             }
+            if (auto it = kv.find(L"has_custom_attach_transform"); it != kv.end()) {
+                ParseBool(it->second, oc.has_custom_attach_transform);
+            }
+            for (int row = 0; row < 3; ++row) {
+                for (int col = 0; col < 4; ++col) {
+                    wchar_t key[32]{};
+                    swprintf_s(key, L"attach_%d%d", row, col);
+                    if (auto it = kv.find(key); it != kv.end()) {
+                        ParseFloat(it->second, oc.attach_transform[row][col]);
+                        oc.has_custom_attach_transform = true;
+                    }
+                }
+            }
             out.overlays.push_back(std::move(oc));
         }
     }
@@ -249,6 +263,15 @@ bool ConfigManager::Save(std::wstring_view path) const {
             file << L"place_x = " << o.place_x << L"\n";
             file << L"place_y = " << o.place_y << L"\n";
             file << L"place_z = " << o.place_z << L"\n";
+        }
+        if (o.has_custom_attach_transform) {
+            file << L"has_custom_attach_transform = true\n";
+            for (int row = 0; row < 3; ++row) {
+                for (int col = 0; col < 4; ++col) {
+                    file << L"attach_" << row << col << L" = " << o.attach_transform[row][col]
+                         << L"\n";
+                }
+            }
         }
         file << L"\n";
     }

@@ -20,6 +20,8 @@ struct OverlayRuntimeState {
     float attach_offset_x = 0.0f;
     float attach_offset_y = 0.0f;
     float attach_offset_z = 0.0f;
+    vr::HmdMatrix34_t attach_transform{};
+    bool has_custom_attach_transform = false;
     float world_x = 0.0f;
     float world_y = 1.2f;
     float world_z = -1.5f;

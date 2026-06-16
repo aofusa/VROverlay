@@ -109,4 +109,10 @@ void ExtractHeadAnchoredOffsets(
     pos_z = -distance;
 }
 
+vr::HmdMatrix34_t ComputeAttachRelativeTransform(
+    const vr::HmdMatrix34_t& anchor_world,
+    const vr::HmdMatrix34_t& overlay_world) noexcept {
+    return Multiply34(InvertRigidTransform(anchor_world), overlay_world);
+}
+
 }  // namespace vro

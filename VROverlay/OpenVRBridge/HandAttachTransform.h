@@ -21,4 +21,8 @@ void ExtractHeadAnchoredOffsets(
     float& pos_y,
     float& pos_z) noexcept;
 
+[[nodiscard]] vr::HmdMatrix34_t ComputeAttachRelativeTransform(
+    const vr::HmdMatrix34_t& anchor_world,
+    const vr::HmdMatrix34_t& overlay_world) noexcept;
+
 }  // namespace vro

@@ -35,6 +35,12 @@ struct OverlayConfig {
     float place_y = 1.2f;
     float place_z = -1.5f;
     bool has_custom_placement = false;
+    bool has_custom_attach_transform = false;
+    float attach_transform[3][4]{
+        {1.0f, 0.0f, 0.0f, 0.0f},
+        {0.0f, 1.0f, 0.0f, 0.0f},
+        {0.0f, 0.0f, 1.0f, 0.0f},
+    };
 };
 
 struct WristHudConfig {

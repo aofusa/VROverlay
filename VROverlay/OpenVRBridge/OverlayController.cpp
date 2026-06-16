@@ -25,6 +25,29 @@ void NormalizeLegacyHandOffsets(OverlayRuntimeState& state) noexcept {
     }
 }
 
+vr::HmdMatrix34_t AttachTransformFromConfig(const OverlayConfig& cfg) noexcept {
+    vr::HmdMatrix34_t matrix{};
+    for (int row = 0; row < 3; ++row) {
+        for (int col = 0; col < 4; ++col) {
+            matrix.m[row][col] = cfg.attach_transform[row][col];
+        }
+    }
+    return matrix;
+}
+
+void AttachTransformToConfig(const vr::HmdMatrix34_t& matrix, OverlayConfig& cfg) noexcept {
+    for (int row = 0; row < 3; ++row) {
+        for (int col = 0; col < 4; ++col) {
+            cfg.attach_transform[row][col] = matrix.m[row][col];
+        }
+    }
+}
+
+void ClearCustomAttachTransform(OverlayRuntimeState& state) noexcept {
+    state.has_custom_attach_transform = false;
+    state.attach_transform = {};
+}
+
 }  // namespace
 
 void OverlayController::SyncWorldTranslation(OverlayRuntimeState& state) noexcept {
@@ -32,6 +55,7 @@ void OverlayController::SyncWorldTranslation(OverlayRuntimeState& state) noexcep
 }
 
 void OverlayController::ApplyAttachPlacementDefaults(OverlayRuntimeState& state) noexcept {
+    ClearCustomAttachTransform(state);
     switch (state.attach) {
         case HandAttachMode::None:
             state.attach_offset_x = 0.0f;
@@ -75,6 +99,10 @@ void OverlayController::Configure(const std::vector<OverlayConfig>& configs) {
             .world_z = cfg.has_custom_placement ? cfg.place_z : cfg.pos_z,
             .has_custom_world = cfg.has_custom_placement || HandAttachIsWorldFixed(cfg.hand_attach)};
         state.world_transform = TranslationTransform(state.world_x, state.world_y, state.world_z);
+        if (cfg.has_custom_attach_transform) {
+            state.has_custom_attach_transform = true;
+            state.attach_transform = AttachTransformFromConfig(cfg);
+        }
         NormalizeLegacyHandOffsets(state);
         states_.push_back(state);
     }
@@ -163,9 +191,11 @@ void OverlayController::EndGrab(size_t index, const GrabReleaseContext& release)
         state.has_world_rotation = true;
         SyncWorldTranslation(state);
     } else if (UsesHandController(state.attach) && release.attach_controller_world != nullptr) {
-        const auto device_to_overlay = Multiply34(
-            InvertRigidTransform(*release.attach_controller_world),
+        const auto device_to_overlay = ComputeAttachRelativeTransform(
+            *release.attach_controller_world,
             state.world_transform);
+        state.attach_transform = device_to_overlay;
+        state.has_custom_attach_transform = true;
         ExtractHandAttachOffsets(
             state.attach,
             device_to_overlay,
@@ -175,6 +205,11 @@ void OverlayController::EndGrab(size_t index, const GrabReleaseContext& release)
         state.has_world_rotation = false;
         state.has_custom_world = false;
     } else if (HandAttachIsHeadAnchored(state.attach) && release.hmd_world != nullptr) {
+        const auto hmd_to_overlay = ComputeAttachRelativeTransform(
+            *release.hmd_world,
+            state.world_transform);
+        state.attach_transform = hmd_to_overlay;
+        state.has_custom_attach_transform = true;
         ExtractHeadAnchoredOffsets(
             *release.hmd_world,
             state.world_transform,
@@ -207,6 +242,12 @@ void OverlayController::SyncToConfig(size_t index, OverlayConfig& config) const 
         config.place_y = state.world_y;
         config.place_z = state.world_z;
         config.has_custom_placement = true;
+    }
+    if (state.has_custom_attach_transform) {
+        config.has_custom_attach_transform = true;
+        AttachTransformToConfig(state.attach_transform, config);
+    } else {
+        config.has_custom_attach_transform = false;
     }
 }
 
