@@ -287,11 +287,10 @@ bool OverlayInputHandler::DesktopGrabBeginEligible(
            trigger_value < kTriggerGrabBeginBlockThreshold;
 }
 
-bool OverlayInputHandler::DesktopGrabPointerAimedAtOverlay(
+bool OverlayInputHandler::DesktopInteractionAllows(
     uint32_t device,
-    uint32_t overlay_pointer_device,
-    bool overlay_pointer_valid) noexcept {
-    return overlay_pointer_valid && device == overlay_pointer_device;
+    uint32_t owner_device) noexcept {
+    return owner_device == vr::k_unTrackedDeviceIndexInvalid || owner_device == device;
 }
 
 int OverlayInputHandler::AxisIndexFromTypes(
@@ -587,6 +586,33 @@ bool OverlayInputHandler::RaycastHudPointer(
            ignored == device_index;
 }
 
+bool OverlayInputHandler::RaycastOverlayPointer(
+    vr::VROverlayHandle_t overlay_handle,
+    float overlay_aspect,
+    uint32_t device_index,
+    HudPointerSample& out) const noexcept {
+    out = {};
+    if (!vr::VROverlay() || overlay_handle == vr::k_ulOverlayHandleInvalid || overlay_aspect <= 0.0f ||
+        device_index == vr::k_unTrackedDeviceIndexInvalid) {
+        return false;
+    }
+
+    std::array<vr::TrackedDevicePose_t, vr::k_unMaxTrackedDeviceCount> poses{};
+    vr::VRSystem()->GetDeviceToAbsoluteTrackingPose(
+        vr::TrackingUniverseStanding, 0.0f, poses.data(), vr::k_unMaxTrackedDeviceCount);
+    if (!poses[device_index].bPoseIsValid) {
+        return false;
+    }
+
+    return RaycastFromPose(
+        vr::VROverlay(),
+        overlay_handle,
+        poses[device_index],
+        overlay_aspect,
+        poses,
+        out);
+}
+
 bool OverlayInputHandler::RaycastOverlayPointerBest(
     vr::VROverlayHandle_t overlay_handle,
     float overlay_aspect,
@@ -596,22 +622,10 @@ bool OverlayInputHandler::RaycastOverlayPointerBest(
     uint32_t& out_device) const noexcept {
     out = {};
     out_device = vr::k_unTrackedDeviceIndexInvalid;
-    if (!vr::VROverlay() || overlay_handle == vr::k_ulOverlayHandleInvalid || overlay_aspect <= 0.0f) {
-        return false;
-    }
-
-    std::array<vr::TrackedDevicePose_t, vr::k_unMaxTrackedDeviceCount> poses{};
-    vr::VRSystem()->GetDeviceToAbsoluteTrackingPose(
-        vr::TrackingUniverseStanding, 0.0f, poses.data(), vr::k_unMaxTrackedDeviceCount);
-
     const uint32_t candidates[2] = {right_device, left_device};
-    auto* overlay = vr::VROverlay();
     for (const uint32_t device : candidates) {
-        if (device == vr::k_unTrackedDeviceIndexInvalid || !poses[device].bPoseIsValid) {
-            continue;
-        }
         HudPointerSample sample{};
-        if (RaycastFromPose(overlay, overlay_handle, poses[device], overlay_aspect, poses, sample)) {
+        if (RaycastOverlayPointer(overlay_handle, overlay_aspect, device, sample)) {
             out = sample;
             out_device = device;
             return true;
@@ -668,8 +682,9 @@ DesktopGrabUpdate OverlayInputHandler::UpdateDesktopGrab(
     uint32_t left_device,
     uint32_t right_device,
     bool skip_left_grab_begin,
-    uint32_t overlay_pointer_device,
-    bool overlay_pointer_valid) noexcept {
+    bool left_pointer_valid,
+    bool right_pointer_valid,
+    uint32_t interaction_owner_device) noexcept {
     DesktopGrabUpdate update{};
     if (overlay_index >= controller.Count()) {
         return update;
@@ -774,8 +789,8 @@ DesktopGrabUpdate OverlayInputHandler::UpdateDesktopGrab(
     } else if (state.visible) {
         const bool right_edge =
             right_ok &&
-            DesktopGrabPointerAimedAtOverlay(
-                right_device, overlay_pointer_device, overlay_pointer_valid) &&
+            right_pointer_valid &&
+            DesktopInteractionAllows(right_device, interaction_owner_device) &&
             DesktopGrabBeginEligible(
                 right_grip_engaged && !right_grip_was_pressed_,
                 right_sample.grip_value,
@@ -784,8 +799,8 @@ DesktopGrabUpdate OverlayInputHandler::UpdateDesktopGrab(
         const bool left_edge =
             left_ok &&
             !skip_left_grab_begin &&
-            DesktopGrabPointerAimedAtOverlay(
-                left_device, overlay_pointer_device, overlay_pointer_valid) &&
+            left_pointer_valid &&
+            DesktopInteractionAllows(left_device, interaction_owner_device) &&
             DesktopGrabBeginEligible(
                 left_grip_engaged && !left_grip_was_pressed_,
                 left_sample.grip_value,

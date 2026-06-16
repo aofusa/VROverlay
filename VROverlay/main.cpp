@@ -138,8 +138,9 @@ void ProcessHudInput(
     SyncOverlayContext& sync_ctx,
     vro::HudPointerVisual& hud_visual,
     bool& left_grip_was_pressed,
-    uint32_t desktop_pointer_device,
-    bool desktop_pointer_valid) {
+    bool left_pointer_valid,
+    bool right_pointer_valid,
+    uint32_t& desktop_interaction_owner) {
     auto& config = sync_ctx.config;
     const uint32_t left = vr.LeftControllerIndex();
     const uint32_t right = vr.RightControllerIndex();
@@ -203,8 +204,9 @@ void ProcessHudInput(
             left,
             right,
             skip_left_grab_begin,
-            desktop_pointer_device,
-            desktop_pointer_valid);
+            left_pointer_valid,
+            right_pointer_valid,
+            desktop_interaction_owner);
         switch (grab_update.action) {
             case vro::DesktopGrabAction::Begin: {
                 vr::HmdMatrix34_t overlay_world{};
@@ -215,6 +217,7 @@ void ProcessHudInput(
                         grab_update.controller_pose,
                         overlay_world);
                     vr.ApplyGrabTransform(overlay_index, controller.State(overlay_index));
+                    desktop_interaction_owner = grab_update.device_index;
                 }
                 break;
             }
@@ -228,6 +231,7 @@ void ProcessHudInput(
                 break;
             case vro::DesktopGrabAction::Ended:
                 SyncOverlayRuntime(overlay_index, controller, sync_ctx);
+                desktop_interaction_owner = vr::k_unTrackedDeviceIndexInvalid;
                 break;
             case vro::DesktopGrabAction::None:
                 break;
@@ -270,6 +274,11 @@ void OpenVRThreadProc(
     vro::HudPointerVisual hud_visual;
     auto last_hud_tick = GetTickCount64();
     size_t desktop_mouse_overlay = SIZE_MAX;
+    uint32_t desktop_interaction_owner = vr::k_unTrackedDeviceIndexInvalid;
+    float last_left_pointer_u = 0.5f;
+    float last_left_pointer_v = 0.5f;
+    float last_right_pointer_u = 0.5f;
+    float last_right_pointer_v = 0.5f;
 
     while (g_running.load()) {
         if (vr.IsAvailable()) {
@@ -299,21 +308,29 @@ void OpenVRThreadProc(
                     config.wrist_hud.show_time);
             }
 
-            vro::HudPointerSample desktop_pointer{};
-            uint32_t desktop_pointer_device = vr::k_unTrackedDeviceIndexInvalid;
+            vro::HudPointerSample left_desktop_pointer{};
+            vro::HudPointerSample right_desktop_pointer{};
+            bool left_desktop_pointer_valid = false;
+            bool right_desktop_pointer_valid = false;
             const size_t desktop_index = hud_model.selected_overlay;
+            const uint32_t left_controller = vr.LeftControllerIndex();
+            const uint32_t right_controller = vr.RightControllerIndex();
             if (desktop_index < controller.Count()) {
                 const auto& desktop_state = controller.State(desktop_index);
                 if (desktop_state.visible) {
                     const float desktop_aspect =
                         pool.Width() / static_cast<float>(pool.Height());
-                    static_cast<void>(input.RaycastOverlayPointerBest(
-                        vr.OverlayHandle(desktop_index),
+                    const auto overlay_handle = vr.OverlayHandle(desktop_index);
+                    left_desktop_pointer_valid = input.RaycastOverlayPointer(
+                        overlay_handle,
                         desktop_aspect,
-                        vr.LeftControllerIndex(),
-                        vr.RightControllerIndex(),
-                        desktop_pointer,
-                        desktop_pointer_device));
+                        left_controller,
+                        left_desktop_pointer);
+                    right_desktop_pointer_valid = input.RaycastOverlayPointer(
+                        overlay_handle,
+                        desktop_aspect,
+                        right_controller,
+                        right_desktop_pointer);
                 }
             }
 
@@ -326,8 +343,9 @@ void OpenVRThreadProc(
                 sync_ctx,
                 hud_visual,
                 left_grip_was_pressed,
-                desktop_pointer_device,
-                desktop_pointer.valid);
+                left_desktop_pointer_valid,
+                right_desktop_pointer_valid,
+                desktop_interaction_owner);
 
             if (desktop_index < controller.Count()) {
 
@@ -342,26 +360,123 @@ void OpenVRThreadProc(
                     }
                 }
 
-                if (desktop_pointer.valid) {
-                    vro::GlobalOverlayPointerStampState().Set(
-                        desktop_index,
-                        true,
-                        desktop_pointer.u,
-                        desktop_pointer.v);
+                auto& pointer_stamp = vro::GlobalOverlayPointerStampState();
+                pointer_stamp.Set(
+                    desktop_index,
+                    vro::OverlayPointerSlot::Left,
+                    left_desktop_pointer_valid,
+                    left_desktop_pointer.u,
+                    left_desktop_pointer.v);
+                pointer_stamp.Set(
+                    desktop_index,
+                    vro::OverlayPointerSlot::Right,
+                    right_desktop_pointer_valid,
+                    right_desktop_pointer.u,
+                    right_desktop_pointer.v);
 
-                    bool trigger_pressed = false;
-                    vro::ControllerInputSample aim_sample{};
-                    if (desktop_pointer_device != vr::k_unTrackedDeviceIndexInvalid &&
-                        input.PollController(desktop_pointer_device, aim_sample)) {
-                        trigger_pressed = aim_sample.trigger_pressed;
-                    }
-                    desktop_mouse.UpdatePointer(
-                        desktop_pointer.u,
-                        desktop_pointer.v,
-                        trigger_pressed);
-                } else {
-                    vro::GlobalOverlayPointerStampState().Clear(desktop_index);
+                if (left_desktop_pointer_valid) {
+                    last_left_pointer_u = left_desktop_pointer.u;
+                    last_left_pointer_v = left_desktop_pointer.v;
+                }
+                if (right_desktop_pointer_valid) {
+                    last_right_pointer_u = right_desktop_pointer.u;
+                    last_right_pointer_v = right_desktop_pointer.v;
+                }
+
+                const bool desktop_grabbing =
+                    controller.State(desktop_index).grab_active;
+                if (desktop_grabbing) {
                     desktop_mouse.ResetPointer();
+                } else if (!pointer_stamp.HasAny(desktop_index)) {
+                    pointer_stamp.Clear(desktop_index);
+                    desktop_mouse.ResetPointer();
+                    desktop_interaction_owner = vr::k_unTrackedDeviceIndexInvalid;
+                } else if (!desktop_grabbing) {
+                    const auto resolve_pointer_uv = [&](
+                        uint32_t device,
+                        bool pointer_valid,
+                        float pointer_u,
+                        float pointer_v,
+                        float cached_u,
+                        float cached_v,
+                        float& out_u,
+                        float& out_v) -> bool {
+                        if (pointer_valid) {
+                            out_u = pointer_u;
+                            out_v = pointer_v;
+                            return true;
+                        }
+                        if (desktop_interaction_owner == device && desktop_mouse.IsTracking()) {
+                            out_u = cached_u;
+                            out_v = cached_v;
+                            return true;
+                        }
+                        return false;
+                    };
+
+                    const auto try_mouse_hand = [&](
+                        uint32_t device,
+                        bool pointer_valid,
+                        float pointer_u,
+                        float pointer_v,
+                        float cached_u,
+                        float cached_v) -> bool {
+                        if (!vro::OverlayInputHandler::DesktopInteractionAllows(
+                                device, desktop_interaction_owner)) {
+                            return false;
+                        }
+
+                        vro::ControllerInputSample sample{};
+                        if (!input.PollController(device, sample)) {
+                            return false;
+                        }
+
+                        if (desktop_interaction_owner == vr::k_unTrackedDeviceIndexInvalid &&
+                            sample.trigger_pressed &&
+                            pointer_valid) {
+                            desktop_interaction_owner = device;
+                        }
+                        if (desktop_interaction_owner != device) {
+                            return false;
+                        }
+
+                        float mouse_u = 0.0f;
+                        float mouse_v = 0.0f;
+                        if (!resolve_pointer_uv(
+                                device,
+                                pointer_valid,
+                                pointer_u,
+                                pointer_v,
+                                cached_u,
+                                cached_v,
+                                mouse_u,
+                                mouse_v)) {
+                            return false;
+                        }
+
+                        desktop_mouse.UpdatePointer(mouse_u, mouse_v, sample.trigger_pressed);
+                        return true;
+                    };
+
+                    const bool mouse_active = try_mouse_hand(
+                        left_controller,
+                        left_desktop_pointer_valid,
+                        left_desktop_pointer.u,
+                        left_desktop_pointer.v,
+                        last_left_pointer_u,
+                        last_left_pointer_v) ||
+                        try_mouse_hand(
+                            right_controller,
+                            right_desktop_pointer_valid,
+                            right_desktop_pointer.u,
+                            right_desktop_pointer.v,
+                            last_right_pointer_u,
+                            last_right_pointer_v);
+
+                    if (!mouse_active && !desktop_mouse.IsTracking()) {
+                        desktop_mouse.ResetPointer();
+                        desktop_interaction_owner = vr::k_unTrackedDeviceIndexInvalid;
+                    }
                 }
             }
 

@@ -73,14 +73,14 @@ int test_overlay_input() {
         !vro::OverlayInputHandler::DesktopGrabBeginEligible(false, 0.50f, false, 0.0f),
         "grab begin requires grip edge");
     failed += expect(
-        vro::OverlayInputHandler::DesktopGrabPointerAimedAtOverlay(1, 1, true),
-        "grab requires overlay pointer on same device");
+        vro::OverlayInputHandler::DesktopInteractionAllows(1, vr::k_unTrackedDeviceIndexInvalid),
+        "interaction allowed with no owner");
     failed += expect(
-        !vro::OverlayInputHandler::DesktopGrabPointerAimedAtOverlay(1, 2, true),
-        "grab blocked when pointer is on other device");
+        vro::OverlayInputHandler::DesktopInteractionAllows(1, 1),
+        "interaction allowed for owner device");
     failed += expect(
-        !vro::OverlayInputHandler::DesktopGrabPointerAimedAtOverlay(1, 1, false),
-        "grab blocked without overlay pointer");
+        !vro::OverlayInputHandler::DesktopInteractionAllows(1, 2),
+        "interaction blocked for non-owner device");
 
     const std::array<int32_t, vr::k_unControllerStateAxisCount> knuckles_axes{
         vr::k_eControllerAxis_Joystick,

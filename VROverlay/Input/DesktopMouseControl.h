@@ -9,6 +9,7 @@ public:
     void SetMonitorRect(const MonitorDesktopRect& rect) noexcept;
     void UpdatePointer(float u, float v, bool trigger_pressed) noexcept;
     void ResetPointer() noexcept;
+    [[nodiscard]] bool IsTracking() const noexcept { return tracking_; }
 
 private:
     void MoveToNormalized(float u, float v) noexcept;

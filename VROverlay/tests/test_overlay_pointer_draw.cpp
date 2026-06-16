@@ -1,5 +1,6 @@
 #include "UI/OverlayPointerDraw.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <vector>
 
@@ -25,6 +26,10 @@ int test_overlay_pointer_draw() {
     const uint32_t center = 32 * pitch + 32 * 4;
     failed += expect(pixels[center + 3] > 0, "pointer center alpha");
     failed += expect(pixels[center + 2] > 200, "pointer center red");
+
+    std::fill(pixels.begin(), pixels.end(), uint8_t{0});
+    vro::DrawPointerOnBGRA(pixels.data(), 64, 64, pitch, 0.5f, 0.5f, 0, 165, 255);
+    failed += expect(pixels[center + 1] > 100, "left pointer green channel");
 
     const uint32_t row = 32 * pitch;
     failed += expect(pixels[row + 3] > 0, "horizontal guide alpha");

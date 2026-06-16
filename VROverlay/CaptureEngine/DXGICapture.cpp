@@ -94,9 +94,7 @@ ID3D12Resource* DXGICapture::LocalScratch() const noexcept {
 }
 
 bool DXGICapture::NeedsCpuPointerPath() const noexcept {
-    float pointer_u = 0.0f;
-    float pointer_v = 0.0f;
-    return GlobalOverlayPointerStampState().Get(overlay_index_, pointer_u, pointer_v);
+    return GlobalOverlayPointerStampState().HasAny(overlay_index_);
 }
 
 bool DXGICapture::Start(uint32_t monitor_index) {
@@ -143,9 +141,22 @@ bool DXGICapture::UploadScaledToPresent(
         return false;
     }
 
+    const auto& stamp_state = GlobalOverlayPointerStampState();
     float pointer_u = 0.0f;
     float pointer_v = 0.0f;
-    if (GlobalOverlayPointerStampState().Get(overlay_index, pointer_u, pointer_v)) {
+    if (stamp_state.Get(overlay_index, OverlayPointerSlot::Left, pointer_u, pointer_v)) {
+        DrawPointerOnBGRA(
+            pixels.data(),
+            present_width_,
+            present_height_,
+            scaled_pitch_,
+            pointer_u,
+            pointer_v,
+            0,
+            165,
+            255);
+    }
+    if (stamp_state.Get(overlay_index, OverlayPointerSlot::Right, pointer_u, pointer_v)) {
         DrawPointerOnBGRA(
             pixels.data(),
             present_width_,

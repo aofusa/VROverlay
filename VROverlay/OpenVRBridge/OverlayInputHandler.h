@@ -61,6 +61,12 @@ public:
         uint32_t device_index,
         HudPointerSample& out) const noexcept;
 
+    [[nodiscard]] bool RaycastOverlayPointer(
+        vr::VROverlayHandle_t overlay_handle,
+        float overlay_aspect,
+        uint32_t device_index,
+        HudPointerSample& out) const noexcept;
+
     [[nodiscard]] bool RaycastOverlayPointerBest(
         vr::VROverlayHandle_t overlay_handle,
         float overlay_aspect,
@@ -82,8 +88,9 @@ public:
         uint32_t left_device,
         uint32_t right_device,
         bool skip_left_grab_begin,
-        uint32_t overlay_pointer_device,
-        bool overlay_pointer_valid) noexcept;
+        bool left_pointer_valid,
+        bool right_pointer_valid,
+        uint32_t interaction_owner_device) noexcept;
 
     [[nodiscard]] static bool GripEngaged(float grip_value, bool was_engaged) noexcept;
     [[nodiscard]] static bool DesktopGrabBeginEligible(
@@ -91,10 +98,9 @@ public:
         float grip_value,
         bool trigger_pressed,
         float trigger_value) noexcept;
-    [[nodiscard]] static bool DesktopGrabPointerAimedAtOverlay(
+    [[nodiscard]] static bool DesktopInteractionAllows(
         uint32_t device,
-        uint32_t overlay_pointer_device,
-        bool overlay_pointer_valid) noexcept;
+        uint32_t owner_device) noexcept;
     [[nodiscard]] static int AxisIndexFromTypes(
         const std::array<int32_t, vr::k_unControllerStateAxisCount>& axis_types,
         vr::EVRControllerAxisType axis_type) noexcept;

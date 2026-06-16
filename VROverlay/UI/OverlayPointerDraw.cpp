@@ -58,7 +58,10 @@ void DrawPointerOnBGRA(
     uint32_t height,
     uint32_t pitch,
     float u,
-    float v) noexcept {
+    float v,
+    uint8_t ring_b,
+    uint8_t ring_g,
+    uint8_t ring_r) noexcept {
     if (!pixels || width == 0 || height == 0 || pitch < width * 4) {
         return;
     }
@@ -89,9 +92,9 @@ void DrawPointerOnBGRA(
                 pitch,
                 static_cast<uint32_t>(x),
                 static_cast<uint32_t>(y),
-                0,
-                204,
-                255,
+                ring_b,
+                ring_g,
+                ring_r,
                 255);
         }
     }
