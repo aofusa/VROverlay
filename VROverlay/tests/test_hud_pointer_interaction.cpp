@@ -24,7 +24,7 @@ int test_hud_pointer_interaction() {
     controller.Configure(configs);
 
     vro::ClockState clock{.time_hhmm = L"12:34"};
-    vro::BatteryState battery{};
+    vro::BatterySnapshot battery{};
     const auto model = vro::BuildWristHudModel(
         clock,
         battery,
@@ -36,11 +36,11 @@ int test_hud_pointer_interaction() {
         true);
 
     failed += expect(
-        vro::HitTestHudParameter(model, 0.5f, vro::HudLineCenterV(2)) ==
+        vro::HitTestHudParameter(model, 0.5f, vro::HudLineCenterV(1)) ==
             vro::HudParameter::Visible,
         "pointer hits visible row");
     failed += expect(
-        vro::HitTestHudParameter(model, 0.5f, vro::HudLineCenterV(4)) ==
+        vro::HitTestHudParameter(model, 0.5f, vro::HudLineCenterV(3)) ==
             vro::HudParameter::Opacity,
         "pointer hits opacity row");
 
@@ -53,7 +53,7 @@ int test_hud_pointer_interaction() {
 
     vro::HudPointerInteraction interaction;
     const vro::HudPointerSample pointer{
-        .valid = true, .u = 0.8f, .v = vro::HudLineCenterV(4)};
+        .valid = true, .u = 0.8f, .v = vro::HudLineCenterV(3)};
     auto result = interaction.Update(
         model, pointer, true, controller, 0, vro::WristHudDisplayMode::Full);
     failed += expect(result.overlay_dirty, "dragging opacity marks dirty");

@@ -31,7 +31,7 @@ int test_overlay_input() {
     controller.Configure(configs);
 
     vro::ClockState clock{.time_hhmm = L"12:00"};
-    vro::BatteryState battery{};
+    vro::BatterySnapshot battery{};
     const auto model = vro::BuildWristHudModel(
         clock,
         battery,

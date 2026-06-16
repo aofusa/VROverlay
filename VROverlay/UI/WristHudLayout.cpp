@@ -45,25 +45,15 @@ size_t AppendHudLine(WristHudModel& model, HudTextLine line) {
     return index;
 }
 
-std::wstring OverlayShortName(const std::wstring& name) {
-    std::wstring out;
-    out.reserve(name.size());
-    for (wchar_t ch : name) {
-        if ((ch >= L'A' && ch <= L'Z') || (ch >= L'a' && ch <= L'z') ||
-            (ch >= L'0' && ch <= L'9')) {
-            if (ch >= L'a' && ch <= L'z') {
-                ch = static_cast<wchar_t>(ch - L'a' + L'A');
-            }
-            out.push_back(ch);
-        }
-    }
-    if (out.empty()) {
-        out = L"OVL";
-    }
-    if (out.size() > 8) {
-        out.resize(8);
-    }
-    return out;
+int ClampBatteryPercent(float percent) noexcept {
+    const float clamped = std::clamp(percent, 0.0f, 100.0f);
+    return static_cast<int>(clamped + 0.5f);
+}
+
+void AppendBatteryLine(std::vector<std::wstring>& lines, const wchar_t* label, float percent) {
+    wchar_t line[16]{};
+    std::swprintf(line, 16, L"%s %d%%", label, ClampBatteryPercent(percent));
+    lines.push_back(line);
 }
 
 }  // namespace
@@ -85,18 +75,36 @@ float HudLineCenterV(size_t line_index, uint32_t text_scale) noexcept {
     return (y0 + y1) * 0.5f;
 }
 
-std::wstring FormatBatteryLine(const BatteryState& battery) {
-    if (!battery.present) {
-        return L"BAT ---";
+std::vector<std::wstring> FormatBatteryLines(const BatterySnapshot& battery) {
+    std::vector<std::wstring> lines;
+    if (battery.system.present) {
+        AppendBatteryLine(lines, L"SYS", battery.system.percent);
     }
-    wchar_t line[16]{};
-    const int pct = static_cast<int>(battery.percent + 0.5f);
-    if (battery.charging) {
-        std::swprintf(line, 16, L"BAT +%02d%%", pct);
-    } else {
-        std::swprintf(line, 16, L"BAT %02d%%", pct);
+    if (battery.hmd.present) {
+        AppendBatteryLine(lines, L"HMD", battery.hmd.percent);
     }
-    return line;
+    if (battery.left_controller.present) {
+        AppendBatteryLine(lines, L"L", battery.left_controller.percent);
+    }
+    if (battery.right_controller.present) {
+        AppendBatteryLine(lines, L"R", battery.right_controller.percent);
+    }
+    if (lines.empty()) {
+        lines.push_back(L"BAT ---");
+    }
+    return lines;
+}
+
+bool IsHudSliderParameter(HudParameter parameter) noexcept {
+    switch (parameter) {
+        case HudParameter::Attach:
+        case HudParameter::Opacity:
+        case HudParameter::HudPanel:
+        case HudParameter::ResetPlacement:
+            return true;
+        default:
+            return false;
+    }
 }
 
 bool IsGlyphSupported(wchar_t ch) noexcept {
@@ -231,9 +239,36 @@ bool ApplyHudParameterAtU(
     return false;
 }
 
+bool ApplyHudParameterToggle(
+    HudParameter parameter,
+    const WristHudModel& model,
+    OverlayController& controller,
+    size_t overlay_index,
+    WristHudDisplayMode display_mode,
+    WristHudDisplayMode& out_display_mode) noexcept {
+    if (overlay_index >= controller.Count()) {
+        return false;
+    }
+    if (!FindHudParameterRow(model, parameter)) {
+        return false;
+    }
+
+    auto& state = controller.MutableState(overlay_index);
+    switch (parameter) {
+        case HudParameter::Visible:
+            state.visible = !state.visible;
+            return true;
+        default:
+            break;
+    }
+    (void)display_mode;
+    (void)out_display_mode;
+    return false;
+}
+
 WristHudModel BuildMinimalWristHudModel(
     const ClockState& clock,
-    const BatteryState& battery,
+    const BatterySnapshot& battery,
     const OverlayController& controller,
     size_t selected_overlay,
     bool show_battery,
@@ -251,11 +286,13 @@ WristHudModel BuildMinimalWristHudModel(
         AppendHudLine(model, {clock.time_hhmm});
     }
     if (show_battery) {
-        AppendHudLine(model, {FormatBatteryLine(battery)});
+        for (const auto& line : FormatBatteryLines(battery)) {
+            AppendHudLine(model, {line});
+        }
     }
 
-    const size_t visible_line =
-        AppendHudLine(model, {state.visible ? L"WIN ON" : L"WIN OFF"});
+    const size_t visible_line = AppendHudLine(
+        model, {state.visible ? L"VISIBLE ON" : L"VISIBLE OFF"});
     const size_t settings_line = AppendHudLine(model, {L"SETTINGS"});
 
     AddParameterRowForLine(model, HudParameter::Visible, visible_line);
@@ -266,7 +303,7 @@ WristHudModel BuildMinimalWristHudModel(
 
 WristHudModel BuildWristHudModel(
     const ClockState& clock,
-    const BatteryState& battery,
+    const BatterySnapshot& battery,
     const OverlayController& controller,
     const std::wstring& overlay_name,
     size_t selected_overlay,
@@ -286,6 +323,7 @@ WristHudModel BuildWristHudModel(
             clock, battery, controller, selected_overlay, show_battery, show_time);
     }
 
+    (void)overlay_name;
     model.selected_overlay = selected_overlay;
 
     const auto& state = controller.State(selected_overlay);
@@ -294,10 +332,10 @@ WristHudModel BuildWristHudModel(
         AppendHudLine(model, {clock.time_hhmm});
     }
     if (show_battery) {
-        AppendHudLine(model, {FormatBatteryLine(battery)});
+        for (const auto& line : FormatBatteryLines(battery)) {
+            AppendHudLine(model, {line});
+        }
     }
-
-    AppendHudLine(model, {OverlayShortName(overlay_name)});
 
     const size_t visible_line =
         AppendHudLine(model, {state.visible ? L"VISIBLE ON" : L"VISIBLE OFF"});
@@ -313,7 +351,6 @@ WristHudModel BuildWristHudModel(
         AppendHudLine(model, {state.grab_active ? L"GRIPPING" : L"GRIP MOVE"});
     const size_t hud_line = AppendHudLine(model, {L"HUD MIN"});
     const size_t reset_line = AppendHudLine(model, {L"RESET ALL OFF"});
-    AppendHudLine(model, {L"AIM POINT TRIG SLIDE"});
 
     AddParameterRowForLine(model, HudParameter::Visible, visible_line);
     AddParameterRowForLine(model, HudParameter::Attach, attach_line);

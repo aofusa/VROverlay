@@ -67,10 +67,11 @@ constexpr uint32_t kHudMinimalTextScale = 4;
 void HudLineRowUv(size_t line_index, uint32_t text_scale, float& y0, float& y1) noexcept;
 [[nodiscard]] float HudLineCenterV(size_t line_index, uint32_t text_scale = 1) noexcept;
 
-[[nodiscard]] std::wstring FormatBatteryLine(const BatteryState& battery);
+[[nodiscard]] std::vector<std::wstring> FormatBatteryLines(const BatterySnapshot& battery);
+[[nodiscard]] bool IsHudSliderParameter(HudParameter parameter) noexcept;
 [[nodiscard]] WristHudModel BuildWristHudModel(
     const ClockState& clock,
-    const BatteryState& battery,
+    const BatterySnapshot& battery,
     const OverlayController& controller,
     const std::wstring& overlay_name,
     size_t selected_overlay,
@@ -91,6 +92,13 @@ void HudLineRowUv(size_t line_index, uint32_t text_scale, float& y0, float& y1) 
 [[nodiscard]] bool ApplyHudParameterAtU(
     HudParameter parameter,
     float u,
+    const WristHudModel& model,
+    OverlayController& controller,
+    size_t overlay_index,
+    WristHudDisplayMode display_mode,
+    WristHudDisplayMode& out_display_mode) noexcept;
+[[nodiscard]] bool ApplyHudParameterToggle(
+    HudParameter parameter,
     const WristHudModel& model,
     OverlayController& controller,
     size_t overlay_index,

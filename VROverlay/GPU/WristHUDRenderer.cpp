@@ -2,7 +2,6 @@
 #include "GPU/WristHudFont.h"
 
 #include <algorithm>
-#include <cwchar>
 #include <cstring>
 
 namespace vro {
@@ -142,26 +141,26 @@ void WristHUDRenderer::DrawGlyph(
     uint32_t scale) const noexcept {
     const uint32_t glyph_scale = scale > 0 ? scale : 1;
     static const uint8_t digit_patterns[10][7] = {
-        {0x3E, 0x51, 0x49, 0x45, 0x3E, 0, 0},
-        {0x00, 0x42, 0x7F, 0x40, 0x00, 0, 0},
-        {0x62, 0x51, 0x49, 0x49, 0x46, 0, 0},
-        {0x22, 0x41, 0x49, 0x49, 0x36, 0, 0},
-        {0x18, 0x14, 0x12, 0x7F, 0x10, 0, 0},
-        {0x27, 0x45, 0x45, 0x45, 0x39, 0, 0},
-        {0x3C, 0x4A, 0x49, 0x49, 0x30, 0, 0},
-        {0x01, 0x71, 0x09, 0x05, 0x03, 0, 0},
-        {0x36, 0x49, 0x49, 0x49, 0x36, 0, 0},
-        {0x06, 0x49, 0x49, 0x29, 0x1E, 0, 0},
+        {0x3C, 0x42, 0x42, 0x42, 0x42, 0x42, 0x3C},
+        {0x08, 0x18, 0x08, 0x08, 0x08, 0x08, 0x3E},
+        {0x3C, 0x02, 0x3C, 0x40, 0x40, 0x40, 0x3E},
+        {0x3C, 0x02, 0x3C, 0x02, 0x02, 0x42, 0x3C},
+        {0x08, 0x18, 0x28, 0x48, 0x7E, 0x08, 0x08},
+        {0x3E, 0x40, 0x3C, 0x02, 0x02, 0x42, 0x3C},
+        {0x3C, 0x40, 0x3C, 0x42, 0x42, 0x42, 0x3C},
+        {0x7E, 0x02, 0x04, 0x08, 0x10, 0x10, 0x10},
+        {0x3C, 0x42, 0x3C, 0x42, 0x42, 0x42, 0x3C},
+        {0x3C, 0x42, 0x42, 0x3E, 0x02, 0x04, 0x38},
     };
 
     const uint8_t* pattern = nullptr;
     if (ch >= L'0' && ch <= L'9') {
         pattern = digit_patterns[ch - L'0'];
     } else if (ch == L':') {
-        static const uint8_t colon[] = {0x00, 0x36, 0x36, 0x00, 0, 0, 0};
+        static const uint8_t colon[] = {0x00, 0x18, 0x18, 0x00, 0x18, 0x18, 0x00};
         pattern = colon;
     } else if (ch == L'%') {
-        static const uint8_t pct[] = {0x23, 0x13, 0x08, 0x64, 0x62, 0, 0};
+        static const uint8_t pct[] = {0x62, 0x64, 0x08, 0x10, 0x20, 0x4C, 0x32};
         pattern = pct;
     } else if (ch == L'+') {
         static const uint8_t plus[] = {0x08, 0x08, 0x3E, 0x08, 0x08, 0, 0};
@@ -175,7 +174,7 @@ void WristHUDRenderer::DrawGlyph(
     } else if (ch == L' ') {
         return;
     } else {
-        static const uint8_t dash[] = {0x08, 0x08, 0x08, 0x08, 0, 0, 0};
+        static const uint8_t dash[] = {0x00, 0x00, 0x7E, 0x00, 0x00, 0x00, 0x00};
         pattern = dash;
     }
 
@@ -324,11 +323,13 @@ void WristHUDRenderer::DrawPointerOverlay(
             const uint32_t y1 = uv_to_y(row.y1);
             DrawFilledRect(pixels, x0, y0, x1, y1, 0x6040A0FF);
 
-            const uint32_t slider_x = uv_to_x(std::clamp(pointer.slider_u, row.x0, row.x1));
-            DrawFilledRect(pixels, x0, y0, slider_x, y1, 0x8030FF60);
+            if (IsHudSliderParameter(highlight)) {
+                const uint32_t slider_x = uv_to_x(std::clamp(pointer.slider_u, row.x0, row.x1));
+                DrawFilledRect(pixels, x0, y0, slider_x, y1, 0x8030FF60);
 
-            const uint32_t mid_y = (y0 + y1) / 2;
-            DrawFilledRect(pixels, x0, mid_y, slider_x, mid_y + 2, 0xC0FFFFFF);
+                const uint32_t mid_y = (y0 + y1) / 2;
+                DrawFilledRect(pixels, x0, mid_y, slider_x, mid_y + 2, 0xC0FFFFFF);
+            }
             break;
         }
     }
@@ -353,18 +354,6 @@ void WristHUDRenderer::DrawPointerOverlay(
     DrawFilledRect(pixels, px - 3, py - 3, px + 4, py + 4, 0xFFFFFFFF);
     DrawFilledRect(pixels, px - 12, py, px + 13, py + 2, 0xF0FFFFFF);
     DrawFilledRect(pixels, px, py - 12, px + 2, py + 13, 0xF0FFFFFF);
-
-    wchar_t label[24]{};
-    const int u_pct = static_cast<int>(std::clamp(pointer.pointer_u, 0.0f, 1.0f) * 100.0f + 0.5f);
-    const int v_pct = static_cast<int>(std::clamp(pointer.pointer_v, 0.0f, 1.0f) * 100.0f + 0.5f);
-    std::swprintf(label, 24, L"PTR %02d %02d", u_pct, v_pct);
-    uint32_t tx = 8;
-    const uint32_t ty = height_ > 18 ? height_ - 18 : 0;
-    const uint32_t pointer_scale = model.text_scale > 0 ? model.text_scale : 1;
-    for (wchar_t ch : label) {
-        DrawGlyph(ch, tx, ty, pixels, width_, pointer_scale);
-        tx += 8 * pointer_scale;
-    }
 }
 
 bool WristHUDRenderer::UpdateTexture(

@@ -1,6 +1,7 @@
 #include "UI/WristHudLayout.h"
 
 #include <cstdio>
+#include <vector>
 
 namespace {
 
@@ -17,11 +18,17 @@ int expect(bool cond, const char* msg) {
 int test_wrist_hud_layout() {
     int failed = 0;
 
-    vro::BatteryState absent{};
-    failed += expect(vro::FormatBatteryLine(absent) == L"BAT ---", "battery absent label");
+    vro::BatterySnapshot absent{};
+    failed += expect(
+        vro::FormatBatteryLines(absent) == std::vector<std::wstring>{L"BAT ---"},
+        "battery absent label");
 
-    vro::BatteryState battery{.present = true, .charging = true, .percent = 87.0f};
-    failed += expect(vro::FormatBatteryLine(battery) == L"BAT +87%", "battery charging label");
+    vro::BatterySnapshot battery{};
+    battery.system.present = true;
+    battery.system.percent = 87.0f;
+    const auto battery_lines = vro::FormatBatteryLines(battery);
+    failed += expect(battery_lines.size() == 1, "single system battery line");
+    failed += expect(battery_lines[0] == L"SYS 87%", "system battery label");
 
     failed += expect(
         vro::WristHudWidthMeters(0.18f, vro::WristHudDisplayMode::Minimal) == 0.045f,
@@ -46,15 +53,15 @@ int test_wrist_hud_layout() {
     failed += expect(!full_model.lines.empty(), "hud lines");
     failed += expect(full_model.lines[0].text == L"12:34", "clock line");
     failed += expect(!full_model.rows.empty(), "hud parameter rows");
-    failed += expect(full_model.lines.back().text == L"AIM POINT TRIG SLIDE", "hud help line");
+    failed += expect(full_model.lines.back().text == L"RESET ALL OFF", "hud last line");
 
-    const auto hit_visible = vro::HitTestHudParameter(full_model, 0.5f, vro::HudLineCenterV(3));
+    const auto hit_visible = vro::HitTestHudParameter(full_model, 0.5f, vro::HudLineCenterV(2));
     failed += expect(hit_visible == vro::HudParameter::Visible, "visible row hit");
 
-    const auto hit_hud = vro::HitTestHudParameter(full_model, 0.5f, vro::HudLineCenterV(7));
+    const auto hit_hud = vro::HitTestHudParameter(full_model, 0.5f, vro::HudLineCenterV(6));
     failed += expect(hit_hud == vro::HudParameter::HudPanel, "hud row hit");
 
-    const auto hit_reset = vro::HitTestHudParameter(full_model, 0.5f, vro::HudLineCenterV(8));
+    const auto hit_reset = vro::HitTestHudParameter(full_model, 0.5f, vro::HudLineCenterV(7));
     failed += expect(hit_reset == vro::HudParameter::ResetPlacement, "reset row hit");
 
     const auto minimal_model = vro::BuildWristHudModel(
@@ -62,7 +69,8 @@ int test_wrist_hud_layout() {
     failed += expect(minimal_model.lines.size() == 4, "minimal hud line count");
     failed += expect(minimal_model.text_scale == 4, "minimal model text scale");
     failed += expect(minimal_model.lines[0].text == L"12:34", "minimal clock line");
-    failed += expect(minimal_model.lines[1].text == L"BAT +87%", "minimal battery line");
+    failed += expect(minimal_model.lines[1].text == L"SYS 87%", "minimal battery line");
+    failed += expect(minimal_model.lines[2].text == L"VISIBLE ON", "minimal visible line");
     failed += expect(minimal_model.lines[3].text == L"SETTINGS", "minimal settings line");
 
     const auto hit_min_visible = vro::HitTestHudParameter(
@@ -88,6 +96,7 @@ int test_wrist_hud_layout() {
 
     failed += expect(vro::IsGlyphSupported(L'M'), "glyph M supported");
     failed += expect(!vro::IsGlyphSupported(L'@'), "glyph @ unsupported");
+    failed += expect(!vro::IsHudSliderParameter(vro::HudParameter::Visible), "visible is not slider");
 
     if (failed == 0) {
         std::printf("PASS: wrist_hud_layout\n");

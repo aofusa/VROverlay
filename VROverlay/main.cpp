@@ -268,7 +268,8 @@ void OpenVRThreadProc(
             if (config.wrist_hud.enabled && tick - last_hud_tick >= 33) {
                 last_hud_tick = tick;
                 const auto now = clock.Poll();
-                const auto bat = battery.Cached();
+                battery.PollVrDevices();
+                const auto bat = battery.CachedSnapshot();
                 const size_t overlay_index = hud_model.selected_overlay < controller.Count()
                     ? hud_model.selected_overlay
                     : 0;

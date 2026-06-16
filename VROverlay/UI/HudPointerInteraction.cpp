@@ -30,13 +30,29 @@ HudInteractionResult HudPointerInteraction::Update(
     }
 
     if (trigger_pressed && !trigger_was_pressed_) {
-        if (hover_ != HudParameter::None) {
+        if (hover_ == HudParameter::Visible) {
+            WristHudDisplayMode next_mode = display_mode;
+            if (ApplyHudParameterToggle(
+                    HudParameter::Visible,
+                    model,
+                    controller,
+                    overlay_index,
+                    display_mode,
+                    next_mode)) {
+                result.overlay_dirty = true;
+            }
+            if (next_mode != display_mode) {
+                result.display_mode_changed = true;
+                result.display_mode = next_mode;
+            }
+        } else if (hover_ != HudParameter::None) {
             active_ = hover_;
             last_slider_segment_ = -1;
         }
     }
 
-    if (trigger_pressed && active_ != HudParameter::None && pointer.valid) {
+    if (trigger_pressed && active_ != HudParameter::None && active_ != HudParameter::Visible &&
+        pointer.valid) {
         const auto* row = FindHudParameterRow(model, active_);
         if (row) {
             if (active_ == HudParameter::Opacity) {

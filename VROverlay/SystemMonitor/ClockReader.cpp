@@ -6,11 +6,8 @@
 namespace vro {
 
 ClockState ClockReader::Poll() noexcept {
-    FILETIME ft{};
-    GetSystemTimePreciseAsFileTime(&ft);
-
     SYSTEMTIME st{};
-    FileTimeToSystemTime(&ft, &st);
+    GetLocalTime(&st);
 
     wchar_t buf[8]{};
     vro::simd::FormatTimeHHMM(st.wHour, st.wMinute, buf);
