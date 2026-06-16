@@ -1,4 +1,3 @@
-#include "UI/WristHudDebug.h"
 #include "UI/WristHudLayout.h"
 
 #include <cstdio>
@@ -104,19 +103,6 @@ int test_wrist_hud_layout() {
     failed += expect(vro::IsGlyphSupported(L'M'), "glyph M supported");
     failed += expect(!vro::IsGlyphSupported(L'@'), "glyph @ unsupported");
     failed += expect(!vro::IsHudSliderParameter(vro::HudParameter::Visible), "visible is not slider");
-
-    vro::WristHudAttachDebug debug{};
-    debug.device_to_overlay.m[0][3] = 0.05f;
-    debug.device_to_overlay.m[1][3] = -0.03f;
-    debug.device_to_overlay.m[2][3] = 0.02f;
-    debug.device_to_overlay.m[0][0] = 1.0f;
-    debug.device_to_overlay.m[1][2] = 1.0f;
-    debug.device_to_overlay.m[2][1] = -1.0f;
-    const auto debug_lines = vro::FormatWristHudDebugLines(
-        debug, vro::WristHudDisplayMode::Full);
-    failed += expect(debug_lines.size() == 6, "full hud debug line count");
-    failed += expect(debug_lines[0] == L"OFS +05 -03 +02", "debug offset line");
-    failed += expect(debug_lines[4] == L"REL +00 +00 +00", "debug relative euler");
 
     if (failed == 0) {
         std::printf("PASS: wrist_hud_layout\n");

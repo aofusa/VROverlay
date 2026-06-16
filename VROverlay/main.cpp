@@ -13,7 +13,6 @@
 #include "SystemMonitor/ClockReader.h"
 #include "Input/DesktopMouseControl.h"
 #include "UI/HudPointerInteraction.h"
-#include "UI/WristHudDebug.h"
 #include "UI/OverlayPointerStamp.h"
 #include "UI/SystemTray.h"
 #include "UI/WristHudLayout.h"
@@ -290,14 +289,6 @@ void OpenVRThreadProc(
                     config.wrist_hud.display_mode,
                     config.wrist_hud.show_battery,
                     config.wrist_hud.show_time);
-
-                vro::WristHudAttachDebug attach_debug{};
-                attach_debug.device_to_overlay = vr.WristTransform();
-                attach_debug.world_valid = vr.TryGetWristHudWorldTransform(attach_debug.world);
-                vro::AppendWristHudDebugLines(
-                    hud_model,
-                    attach_debug,
-                    config.wrist_hud.display_mode);
             }
 
             ProcessHudInput(

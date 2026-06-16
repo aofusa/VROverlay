@@ -73,6 +73,24 @@ int test_transform_math() {
     failed += expect(Near(left_hud.m[2][0], -1.0f), "left hud normal along -x");
     failed += expect(Near(left_hud.m[2][2], 0.0f), "left hud normal not along finger z");
 
+    const auto hud_y_rotated = vro::RotateAroundOverlayLocalY(left_palm, -90.0f);
+    failed += expect(Near(hud_y_rotated.m[0][3], left_palm.m[0][3]), "hud y rotation keeps x offset");
+    failed += expect(Near(hud_y_rotated.m[1][3], left_palm.m[1][3]), "hud y rotation keeps y offset");
+    failed += expect(Near(hud_y_rotated.m[2][3], left_palm.m[2][3]), "hud y rotation keeps z offset");
+    failed += expect(Near(hud_y_rotated.m[0][2], -1.0f), "hud y rotation overlay x along -device z");
+    failed += expect(Near(hud_y_rotated.m[1][0], 1.0f), "hud y rotation overlay y along device x");
+    failed += expect(Near(hud_y_rotated.m[2][1], -1.0f), "hud y rotation overlay z along -device y");
+
+    const auto hud_oriented = vro::RotateAroundOverlayLocalZ(hud_y_rotated, 135.0f);
+    failed += expect(Near(hud_oriented.m[0][3], left_palm.m[0][3]), "hud z rotation keeps x offset");
+    failed += expect(Near(hud_oriented.m[1][3], left_palm.m[1][3]), "hud z rotation keeps y offset");
+    failed += expect(Near(hud_oriented.m[2][3], left_palm.m[2][3]), "hud z rotation keeps z offset");
+    failed += expect(Near(hud_oriented.m[0][2], -1.0f), "hud z rotation keeps overlay x");
+    failed += expect(Near(hud_oriented.m[1][0], -0.7071068f), "hud z rotation y axis x");
+    failed += expect(Near(hud_oriented.m[1][1], -0.7071068f), "hud z rotation y axis y");
+    failed += expect(Near(hud_oriented.m[2][0], -0.7071068f), "hud z rotation z axis x");
+    failed += expect(Near(hud_oriented.m[2][1], 0.7071068f), "hud z rotation z axis y");
+
     if (failed == 0) {
         std::printf("PASS: transform_math\n");
     }

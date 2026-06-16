@@ -53,11 +53,24 @@ void LogOverlayError(const char* action, vr::EVROverlayError err) {
 
 constexpr float kDesktopNearClipMeters = 0.001f;
 constexpr float kDesktopNearClipMarginMeters = 0.005f;
+constexpr float kWristHudOrientationOffsetYDegrees = -90.0f;
+constexpr float kWristHudOrientationOffsetZDegrees = 135.0f;
+constexpr float kWristHudPositionOffsetXMeters = -0.05f;
+constexpr float kWristHudPositionOffsetYMeters = -0.03f;
+constexpr float kWristHudPositionOffsetZMeters = 0.15f;
 
 }  // namespace
 
 VROverlayManager::VROverlayManager(D3D12Device& device) : device_(device) {
-    wrist_transform_ = HandAttachBaseTransform(HandAttachMode::LeftPalm);
+    const auto palm_attach = HandAttachBaseTransform(HandAttachMode::LeftPalm);
+    wrist_transform_ = RotateAroundOverlayLocalZ(
+        RotateAroundOverlayLocalY(palm_attach, kWristHudOrientationOffsetYDegrees),
+        kWristHudOrientationOffsetZDegrees);
+    SetTranslation(
+        wrist_transform_,
+        kWristHudPositionOffsetXMeters,
+        kWristHudPositionOffsetYMeters,
+        kWristHudPositionOffsetZMeters);
 }
 
 VROverlayManager::~VROverlayManager() {
@@ -202,34 +215,6 @@ bool VROverlayManager::TryGetOverlayWorldTransform(
     }
 
     return false;
-}
-
-bool VROverlayManager::TryGetWristHudWorldTransform(vr::HmdMatrix34_t& out) const noexcept {
-    if (!available_ || wrist_handle_ == vr::k_ulOverlayHandleInvalid) {
-        return false;
-    }
-    auto* overlay = vr::VROverlay();
-    if (!overlay) {
-        return false;
-    }
-
-    vr::TrackedDeviceIndex_t device = vr::k_unTrackedDeviceIndexInvalid;
-    vr::HmdMatrix34_t device_to_overlay{};
-    if (overlay->GetOverlayTransformTrackedDeviceRelative(
-            wrist_handle_, &device, &device_to_overlay) != vr::VROverlayError_None ||
-        device == vr::k_unTrackedDeviceIndexInvalid) {
-        return false;
-    }
-
-    std::array<vr::TrackedDevicePose_t, vr::k_unMaxTrackedDeviceCount> poses{};
-    vr::VRSystem()->GetDeviceToAbsoluteTrackingPose(
-        vr::TrackingUniverseStanding, 0.0f, poses.data(), vr::k_unMaxTrackedDeviceCount);
-    if (!poses[device].bPoseIsValid) {
-        return false;
-    }
-
-    out = Multiply34(poses[device].mDeviceToAbsoluteTracking, device_to_overlay);
-    return true;
 }
 
 void VROverlayManager::ApplyGrabTransform(size_t index, const OverlayRuntimeState& state) {

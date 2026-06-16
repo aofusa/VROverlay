@@ -52,9 +52,6 @@ public:
     [[nodiscard]] vr::VROverlayHandle_t OverlayHandle(size_t index) const noexcept;
     [[nodiscard]] uint32_t LeftControllerIndex() const noexcept { return left_controller_; }
     [[nodiscard]] uint32_t RightControllerIndex() const noexcept { return right_controller_; }
-    [[nodiscard]] vr::HmdMatrix34_t WristTransform() const noexcept { return wrist_transform_; }
-    [[nodiscard]] bool TryGetWristHudWorldTransform(vr::HmdMatrix34_t& out) const noexcept;
-
 private:
     void EventThreadProc();
     vr::HmdMatrix34_t MakeHeadAnchoredTransform(const OverlayConfig& cfg) const;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <openvr.h>
 
 namespace vro {
@@ -89,6 +90,60 @@ inline void TranslateAlongLocalAxis(
     return matrix.m[0][3] * matrix.m[0][axis_column] +
            matrix.m[1][3] * matrix.m[1][axis_column] +
            matrix.m[2][3] * matrix.m[2][axis_column];
+}
+
+[[nodiscard]] inline vr::HmdMatrix34_t RotationAroundLocalX(float degrees) noexcept {
+    const float radians = degrees * (3.14159265358979323846f / 180.0f);
+    const float c = std::cos(radians);
+    const float s = std::sin(radians);
+    vr::HmdMatrix34_t rotation = IdentityTransform();
+    rotation.m[1][1] = c;
+    rotation.m[1][2] = -s;
+    rotation.m[2][1] = s;
+    rotation.m[2][2] = c;
+    return rotation;
+}
+
+[[nodiscard]] inline vr::HmdMatrix34_t RotateAroundOverlayLocalX(
+    const vr::HmdMatrix34_t& matrix,
+    float degrees) noexcept {
+    return Multiply34(matrix, RotationAroundLocalX(degrees));
+}
+
+[[nodiscard]] inline vr::HmdMatrix34_t RotationAroundLocalY(float degrees) noexcept {
+    const float radians = degrees * (3.14159265358979323846f / 180.0f);
+    const float c = std::cos(radians);
+    const float s = std::sin(radians);
+    vr::HmdMatrix34_t rotation = IdentityTransform();
+    rotation.m[0][0] = c;
+    rotation.m[0][2] = s;
+    rotation.m[2][0] = -s;
+    rotation.m[2][2] = c;
+    return rotation;
+}
+
+[[nodiscard]] inline vr::HmdMatrix34_t RotateAroundOverlayLocalY(
+    const vr::HmdMatrix34_t& matrix,
+    float degrees) noexcept {
+    return Multiply34(matrix, RotationAroundLocalY(degrees));
+}
+
+[[nodiscard]] inline vr::HmdMatrix34_t RotationAroundLocalZ(float degrees) noexcept {
+    const float radians = degrees * (3.14159265358979323846f / 180.0f);
+    const float c = std::cos(radians);
+    const float s = std::sin(radians);
+    vr::HmdMatrix34_t rotation = IdentityTransform();
+    rotation.m[0][0] = c;
+    rotation.m[0][1] = -s;
+    rotation.m[1][0] = s;
+    rotation.m[1][1] = c;
+    return rotation;
+}
+
+[[nodiscard]] inline vr::HmdMatrix34_t RotateAroundOverlayLocalZ(
+    const vr::HmdMatrix34_t& matrix,
+    float degrees) noexcept {
+    return Multiply34(matrix, RotationAroundLocalZ(degrees));
 }
 
 }  // namespace vro

@@ -127,7 +127,6 @@ set(SOURCES
     UI/OverlayPointerDraw.cpp
     UI/OverlayPointerStamp.cpp
     UI/HudPointerInteraction.cpp
-    UI/WristHudDebug.cpp
     Input/DesktopMouseControl.cpp
     include/ThreadAffinity.cpp
     include/ConsoleLog.cpp
