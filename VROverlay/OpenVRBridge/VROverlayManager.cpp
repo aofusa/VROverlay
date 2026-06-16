@@ -1,6 +1,7 @@
 #include "OpenVRBridge/VROverlayManager.h"
 #include "Config/OverlayAttach.h"
 #include "OpenVRBridge/ControllerLookup.h"
+#include "OpenVRBridge/HandAttachTransform.h"
 #include "OpenVRBridge/TransformMath.h"
 #include "include/ConsoleLog.h"
 #include "include/ThreadAffinity.h"
@@ -52,7 +53,7 @@ void LogOverlayError(const char* action, vr::EVROverlayError err) {
 }  // namespace
 
 VROverlayManager::VROverlayManager(D3D12Device& device) : device_(device) {
-    wrist_transform_ = MakeLeftWristTransform();
+    wrist_transform_ = HandAttachBaseTransform(HandAttachMode::LeftPalm);
 }
 
 VROverlayManager::~VROverlayManager() {
@@ -134,49 +135,6 @@ vr::HmdMatrix34_t VROverlayManager::MakeHeadAnchoredTransform(const OverlayConfi
     transform.m[1][3] = hmd.m[1][3] + forward_y * distance + right_y * cfg.pos_x + up_y * cfg.pos_y;
     transform.m[2][3] = hmd.m[2][3] + forward_z * distance + right_z * cfg.pos_x + up_z * cfg.pos_y;
     return transform;
-}
-
-vr::HmdMatrix34_t VROverlayManager::MakeLeftWristTransform() const {
-    vr::HmdMatrix34_t wrist{};
-    wrist.m[0][0] = 1.0f;
-    wrist.m[1][1] = 0.0f;
-    wrist.m[1][2] = 1.0f;
-    wrist.m[2][1] = -1.0f;
-    wrist.m[2][2] = 0.0f;
-    wrist.m[0][3] = 0.05f;
-    wrist.m[1][3] = -0.03f;
-    wrist.m[2][3] = 0.02f;
-    return wrist;
-}
-
-vr::HmdMatrix34_t VROverlayManager::MakeRightHandDorsalTransform() const {
-    vr::HmdMatrix34_t hand{};
-    hand.m[0][2] = 1.0f;
-    hand.m[1][1] = 1.0f;
-    hand.m[2][0] = 1.0f;
-    hand.m[2][3] = -0.03f;
-    return hand;
-}
-
-vr::HmdMatrix34_t VROverlayManager::MakeLeftHandDorsalTransform() const {
-    vr::HmdMatrix34_t hand{};
-    hand.m[0][2] = -1.0f;
-    hand.m[1][1] = 1.0f;
-    hand.m[2][0] = -1.0f;
-    hand.m[2][3] = -0.03f;
-    return hand;
-}
-
-vr::HmdMatrix34_t VROverlayManager::MakeLeftHandPalmTransform() const {
-    return MakeLeftWristTransform();
-}
-
-vr::HmdMatrix34_t VROverlayManager::MakeRightHandPalmTransform() const {
-    vr::HmdMatrix34_t hand = MakeLeftWristTransform();
-    hand.m[0][3] = -hand.m[0][3];
-    hand.m[1][3] = -hand.m[1][3];
-    hand.m[2][3] = 0.06f;
-    return hand;
 }
 
 vr::HmdMatrix34_t VROverlayManager::MakeWorldFixedTransform(
@@ -262,23 +220,7 @@ void VROverlayManager::ApplyGrabTransform(size_t index, const OverlayRuntimeStat
 vr::HmdMatrix34_t VROverlayManager::HandAttachTransform(
     HandAttachMode mode,
     const OverlayRuntimeState& state) const {
-    vr::HmdMatrix34_t base{};
-    switch (mode) {
-        case HandAttachMode::RightDorsal:
-            base = MakeRightHandDorsalTransform();
-            break;
-        case HandAttachMode::RightPalm:
-            base = MakeRightHandPalmTransform();
-            break;
-        case HandAttachMode::LeftDorsal:
-            base = MakeLeftHandDorsalTransform();
-            break;
-        case HandAttachMode::LeftPalm:
-            base = MakeLeftHandPalmTransform();
-            break;
-        default:
-            return {};
-    }
+    const auto base = HandAttachBaseTransform(mode);
     return ApplyLocalOffset(
         base,
         state.attach_offset_x,

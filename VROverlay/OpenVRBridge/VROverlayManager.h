@@ -56,11 +56,6 @@ private:
     void EventThreadProc();
     vr::HmdMatrix34_t MakeHeadAnchoredTransform(const OverlayConfig& cfg) const;
     vr::HmdMatrix34_t MakeWorldFixedTransform(const OverlayRuntimeState& state) const;
-    vr::HmdMatrix34_t MakeLeftWristTransform() const;
-    vr::HmdMatrix34_t MakeLeftHandDorsalTransform() const;
-    vr::HmdMatrix34_t MakeLeftHandPalmTransform() const;
-    vr::HmdMatrix34_t MakeRightHandDorsalTransform() const;
-    vr::HmdMatrix34_t MakeRightHandPalmTransform() const;
     vr::HmdMatrix34_t HandAttachTransform(HandAttachMode mode, const OverlayRuntimeState& state) const;
     uint32_t FindLeftController() const;
     uint32_t FindRightController() const;

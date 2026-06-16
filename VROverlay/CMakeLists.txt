@@ -114,6 +114,7 @@ set(SOURCES
     GPU/EmbeddedShaders.cpp
     OpenVRBridge/VROverlayManager.cpp
     OpenVRBridge/OverlayController.cpp
+    OpenVRBridge/HandAttachTransform.cpp
     OpenVRBridge/OverlayPlacement.cpp
     OpenVRBridge/OverlayInputHandler.cpp
     SystemMonitor/BatteryPoller.cpp

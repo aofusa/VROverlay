@@ -1,4 +1,5 @@
 #include "OpenVRBridge/OverlayInputHandler.h"
+#include "Config/OverlayAttach.h"
 #include "OpenVRBridge/TransformMath.h"
 
 #include <algorithm>
@@ -397,7 +398,34 @@ DesktopGrabUpdate OverlayInputHandler::UpdateDesktopGrab(
         vro::ControllerInputSample active_sample{};
         const bool active_ok = PollController(state.grab_device, active_sample);
         if (!active_ok || !active_sample.grip_pressed) {
-            controller.EndGrab(overlay_index);
+            GrabReleaseContext release{};
+            vr::HmdMatrix34_t attach_pose{};
+            vr::HmdMatrix34_t hmd_pose{};
+
+            if (HandAttachUsesLeftController(state.attach) ||
+                HandAttachUsesRightController(state.attach)) {
+                const uint32_t attach_device = HandAttachUsesLeftController(state.attach)
+                    ? left_device
+                    : right_device;
+                ControllerInputSample attach_sample{};
+                if (PollController(attach_device, attach_sample) && attach_sample.pose_valid) {
+                    attach_pose = attach_sample.pose_matrix;
+                    release.attach_controller_world = &attach_pose;
+                }
+            } else if (HandAttachIsHeadAnchored(state.attach)) {
+                std::array<vr::TrackedDevicePose_t, vr::k_unMaxTrackedDeviceCount> poses{};
+                vr::VRSystem()->GetDeviceToAbsoluteTrackingPose(
+                    vr::TrackingUniverseStanding,
+                    0.0f,
+                    poses.data(),
+                    vr::k_unMaxTrackedDeviceCount);
+                if (poses[vr::k_unTrackedDeviceIndex_Hmd].bPoseIsValid) {
+                    hmd_pose = poses[vr::k_unTrackedDeviceIndex_Hmd].mDeviceToAbsoluteTracking;
+                    release.hmd_world = &hmd_pose;
+                }
+            }
+
+            controller.EndGrab(overlay_index, release);
             update.action = DesktopGrabAction::Ended;
         } else if (active_sample.pose_valid) {
             controller.UpdateGrabTransform(overlay_index, active_sample.pose_matrix);

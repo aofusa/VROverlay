@@ -1,6 +1,8 @@
+#include "OpenVRBridge/HandAttachTransform.h"
 #include "OpenVRBridge/OverlayController.h"
 #include "OpenVRBridge/TransformMath.h"
 
+#include <cmath>
 #include <cstdio>
 
 namespace {
@@ -11,6 +13,10 @@ int expect(bool cond, const char* msg) {
         return 1;
     }
     return 0;
+}
+
+bool Near(float a, float b, float eps = 1e-3f) {
+    return std::fabs(a - b) <= eps;
 }
 
 }  // namespace
@@ -48,16 +54,29 @@ int test_overlay_controller() {
     failed += expect(controller.State(0).world_z < -1.79f, "grab delta z");
     failed += expect(controller.State(0).has_world_rotation, "grab rotation flag");
 
-    controller.EndGrab(0);
+    vro::GrabReleaseContext release{};
+    release.attach_controller_world = &controller_pose;
+    controller.EndGrab(0, release);
     failed += expect(!controller.State(0).grab_active, "grab ended");
     failed += expect(
-        controller.State(0).attach == vro::HandAttachMode::WorldFixed,
-        "grab ends world fixed");
+        controller.State(0).attach == vro::HandAttachMode::RightPalm,
+        "grab keeps attach mode");
+    failed += expect(!controller.State(0).has_world_rotation, "hand grab clears world rotation");
+
+    const auto base = vro::HandAttachBaseTransform(vro::HandAttachMode::RightPalm);
+    auto device_to_overlay = base;
+    device_to_overlay.m[0][3] += controller.State(0).attach_offset_x;
+    device_to_overlay.m[1][3] += controller.State(0).attach_offset_y;
+    device_to_overlay.m[2][3] += controller.State(0).attach_offset_z;
+    const auto recomposed = vro::Multiply34(controller_pose, device_to_overlay);
+    failed += expect(Near(recomposed.m[0][3], controller.State(0).world_x), "hand grab offset x");
+    failed += expect(Near(recomposed.m[1][3], controller.State(0).world_y), "hand grab offset y");
+    failed += expect(Near(recomposed.m[2][3], controller.State(0).world_z), "hand grab offset z");
 
     controller.CycleAttachMode(0);
     failed += expect(
-        controller.State(0).attach == vro::HandAttachMode::None,
-        "cycle from world fixed to head attach");
+        controller.State(0).attach == vro::HandAttachMode::RightDorsal,
+        "cycle from right palm to right dorsal");
 
     controller.MutableState(0).attach = vro::HandAttachMode::RightPalm;
     vro::OverlayController::ApplyAttachPlacementDefaults(controller.MutableState(0));

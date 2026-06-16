@@ -24,6 +24,7 @@ set(TEST_SOURCES
     ../Config/ConfigManager.cpp
     ../Config/OverlayAttach.cpp
     ../OpenVRBridge/OverlayController.cpp
+    ../OpenVRBridge/HandAttachTransform.cpp
     ../OpenVRBridge/OverlayPlacement.cpp
     ../OpenVRBridge/OverlayInputHandler.cpp
     ../UI/WristHudLayout.cpp

@@ -8,6 +8,11 @@
 
 namespace vro {
 
+struct GrabReleaseContext {
+    const vr::HmdMatrix34_t* attach_controller_world = nullptr;
+    const vr::HmdMatrix34_t* hmd_world = nullptr;
+};
+
 struct OverlayRuntimeState {
     bool visible = true;
     float opacity = 1.0f;
@@ -43,7 +48,7 @@ public:
         const vr::HmdMatrix34_t& controller_world,
         const vr::HmdMatrix34_t& overlay_world) noexcept;
     void UpdateGrabTransform(size_t index, const vr::HmdMatrix34_t& controller_world) noexcept;
-    void EndGrab(size_t index) noexcept;
+    void EndGrab(size_t index, const GrabReleaseContext& release = {}) noexcept;
     void SyncToConfig(size_t index, OverlayConfig& config) const noexcept;
 
     static void ApplyAttachPlacementDefaults(OverlayRuntimeState& state) noexcept;

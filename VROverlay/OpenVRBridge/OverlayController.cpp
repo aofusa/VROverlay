@@ -1,5 +1,6 @@
 #include "OpenVRBridge/OverlayController.h"
 #include "Config/OverlayAttach.h"
+#include "OpenVRBridge/HandAttachTransform.h"
 #include "OpenVRBridge/OverlayPlacement.h"
 #include "OpenVRBridge/TransformMath.h"
 
@@ -148,7 +149,7 @@ void OverlayController::UpdateGrabTransform(
     state.has_world_rotation = true;
 }
 
-void OverlayController::EndGrab(size_t index) noexcept {
+void OverlayController::EndGrab(size_t index, const GrabReleaseContext& release) noexcept {
     if (index >= states_.size()) {
         return;
     }
@@ -156,13 +157,37 @@ void OverlayController::EndGrab(size_t index) noexcept {
     if (!state.grab_active) {
         return;
     }
+
+    if (HandAttachIsWorldFixed(state.attach)) {
+        state.has_custom_world = true;
+        state.has_world_rotation = true;
+        SyncWorldTranslation(state);
+    } else if (UsesHandController(state.attach) && release.attach_controller_world != nullptr) {
+        const auto device_to_overlay = Multiply34(
+            InvertRigidTransform(*release.attach_controller_world),
+            state.world_transform);
+        ExtractHandAttachOffsets(
+            state.attach,
+            device_to_overlay,
+            state.attach_offset_x,
+            state.attach_offset_y,
+            state.attach_offset_z);
+        state.has_world_rotation = false;
+        state.has_custom_world = false;
+    } else if (HandAttachIsHeadAnchored(state.attach) && release.hmd_world != nullptr) {
+        ExtractHeadAnchoredOffsets(
+            *release.hmd_world,
+            state.world_transform,
+            state.attach_offset_x,
+            state.attach_offset_y,
+            state.attach_offset_z);
+        state.has_world_rotation = false;
+        state.has_custom_world = false;
+    }
+
     state.grab_active = false;
     state.grab_device = vr::k_unTrackedDeviceIndexInvalid;
     state.grab_relative = {};
-    state.attach = HandAttachMode::WorldFixed;
-    state.has_custom_world = true;
-    state.has_world_rotation = true;
-    SyncWorldTranslation(state);
 }
 
 void OverlayController::SyncToConfig(size_t index, OverlayConfig& config) const noexcept {
