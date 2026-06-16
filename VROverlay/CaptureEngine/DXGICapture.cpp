@@ -323,6 +323,7 @@ void DXGICapture::CaptureThreadProc(uint32_t monitor_index) {
     uint64_t frames_copied = 0;
     uint64_t frames_failed = 0;
     uint64_t frames_map_failed = 0;
+    uint32_t gpu_bridge_fail_streak = 0;
 
     while (running_.load(std::memory_order_relaxed)) {
         DXGI_OUTDUPL_FRAME_INFO fi{};
@@ -373,8 +374,29 @@ void DXGICapture::CaptureThreadProc(uint32_t monitor_index) {
             } else {
                 ++frames_map_failed;
             }
+        } else if (!bridge_.CanAcceptCapture()) {
+            captured = false;
         } else {
             captured = CaptureFrameGpu(src_tex.Get(), present_time);
+            if (!captured) {
+                ++gpu_bridge_fail_streak;
+                if (gpu_bridge_fail_streak >= 3) {
+                    log::Warn(
+                        "DXGI capture: disabling gpu_bridge after repeated bridge failures; "
+                        "using cpu_readback");
+                    use_gpu_bridge_ = false;
+                    bridge_.Shutdown();
+                    gpu_bridge_fail_streak = 0;
+                    const uint8_t write_idx = staging_write_idx_;
+                    captured = CaptureFrameCpu(src_tex.Get(), write_idx, present_time);
+                    if (captured) {
+                        staging_write_idx_ =
+                            static_cast<uint8_t>((staging_write_idx_ + 1) % kDxgiStagingBufferCount);
+                    }
+                }
+            } else {
+                gpu_bridge_fail_streak = 0;
+            }
         }
 
         if (captured) {
