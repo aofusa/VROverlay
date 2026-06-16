@@ -3,6 +3,7 @@
 #include "Config/ConfigManager.h"
 
 #include <cstddef>
+#include <openvr.h>
 #include <vector>
 
 namespace vro {
@@ -17,8 +18,12 @@ struct OverlayRuntimeState {
     float world_x = 0.0f;
     float world_y = 1.2f;
     float world_z = -1.5f;
+    vr::HmdMatrix34_t world_transform{};
     bool has_custom_world = false;
+    bool has_world_rotation = false;
     bool grab_active = false;
+    uint32_t grab_device = vr::k_unTrackedDeviceIndexInvalid;
+    vr::HmdMatrix34_t grab_relative{};
 };
 
 class OverlayController {
@@ -32,14 +37,20 @@ public:
     void ToggleVisible(size_t index) noexcept;
     void AdjustOpacity(size_t index, float delta) noexcept;
     void CycleAttachMode(size_t index) noexcept;
-    void BeginGrab(size_t index) noexcept;
+    void BeginGrab(
+        size_t index,
+        uint32_t device_index,
+        const vr::HmdMatrix34_t& controller_world,
+        const vr::HmdMatrix34_t& overlay_world) noexcept;
+    void UpdateGrabTransform(size_t index, const vr::HmdMatrix34_t& controller_world) noexcept;
     void EndGrab(size_t index) noexcept;
-    void ApplyGrabDelta(size_t index, float dx, float dy, float dz) noexcept;
     void SyncToConfig(size_t index, OverlayConfig& config) const noexcept;
 
     static void ApplyAttachPlacementDefaults(OverlayRuntimeState& state) noexcept;
 
 private:
+    void SyncWorldTranslation(OverlayRuntimeState& state) noexcept;
+
     std::vector<OverlayRuntimeState> states_;
 };
 

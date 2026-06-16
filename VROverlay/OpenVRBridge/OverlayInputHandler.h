@@ -18,7 +18,22 @@ struct ControllerPoseSample {
 struct ControllerInputSample {
     bool trigger_pressed = false;
     bool grip_pressed = false;
+    bool pose_valid = false;
+    vr::HmdMatrix34_t pose_matrix{};
     ControllerPoseSample pose{};
+};
+
+enum class DesktopGrabAction {
+    None,
+    Begin,
+    Update,
+    Ended,
+};
+
+struct DesktopGrabUpdate {
+    DesktopGrabAction action = DesktopGrabAction::None;
+    uint32_t device_index = vr::k_unTrackedDeviceIndexInvalid;
+    vr::HmdMatrix34_t controller_pose{};
 };
 
 [[nodiscard]] ControllerPoseSample ExtractPosition(const vr::TrackedDevicePose_t& pose) noexcept;
@@ -46,14 +61,16 @@ public:
         HudPointerSample& out,
         uint32_t& out_device) const noexcept;
 
-    void UpdateGrab(
+    [[nodiscard]] DesktopGrabUpdate UpdateDesktopGrab(
         OverlayController& controller,
         size_t overlay_index,
-        const ControllerInputSample& input) noexcept;
+        uint32_t left_device,
+        uint32_t right_device,
+        bool skip_left_grab_begin) noexcept;
 
 private:
-    ControllerPoseSample last_grab_pose_{};
-    bool has_last_grab_pose_ = false;
+    bool left_grip_was_pressed_ = false;
+    bool right_grip_was_pressed_ = false;
 };
 
 }  // namespace vro

@@ -1,6 +1,7 @@
 #include "OpenVRBridge/VROverlayManager.h"
 #include "Config/OverlayAttach.h"
 #include "OpenVRBridge/ControllerLookup.h"
+#include "OpenVRBridge/TransformMath.h"
 #include "include/ConsoleLog.h"
 #include "include/ThreadAffinity.h"
 
@@ -180,14 +181,75 @@ vr::HmdMatrix34_t VROverlayManager::MakeRightHandPalmTransform() const {
 
 vr::HmdMatrix34_t VROverlayManager::MakeWorldFixedTransform(
     const OverlayRuntimeState& state) const {
-    vr::HmdMatrix34_t transform{};
-    transform.m[0][0] = 1.0f;
-    transform.m[1][1] = 1.0f;
-    transform.m[2][2] = 1.0f;
-    transform.m[0][3] = state.world_x;
-    transform.m[1][3] = state.world_y;
-    transform.m[2][3] = state.world_z;
-    return transform;
+    if (state.has_world_rotation || state.grab_active) {
+        return state.world_transform;
+    }
+    return TranslationTransform(state.world_x, state.world_y, state.world_z);
+}
+
+bool VROverlayManager::TryGetOverlayWorldTransform(
+    size_t index,
+    vr::HmdMatrix34_t& out) const noexcept {
+    if (!available_ || index >= overlays_.size()) {
+        return false;
+    }
+    auto* overlay = vr::VROverlay();
+    if (!overlay) {
+        return false;
+    }
+
+    const auto handle = overlays_[index].handle;
+    if (handle == vr::k_ulOverlayHandleInvalid) {
+        return false;
+    }
+
+    vr::VROverlayTransformType transform_type = vr::VROverlayTransform_Invalid;
+    if (overlay->GetOverlayTransformType(handle, &transform_type) != vr::VROverlayError_None) {
+        return false;
+    }
+
+    if (transform_type == vr::VROverlayTransform_Absolute) {
+        vr::ETrackingUniverseOrigin origin = vr::TrackingUniverseStanding;
+        return overlay->GetOverlayTransformAbsolute(handle, &origin, &out) == vr::VROverlayError_None;
+    }
+
+    if (transform_type == vr::VROverlayTransform_TrackedDeviceRelative) {
+        vr::TrackedDeviceIndex_t device = vr::k_unTrackedDeviceIndexInvalid;
+        vr::HmdMatrix34_t device_to_overlay{};
+        if (overlay->GetOverlayTransformTrackedDeviceRelative(
+                handle, &device, &device_to_overlay) != vr::VROverlayError_None ||
+            device == vr::k_unTrackedDeviceIndexInvalid) {
+            return false;
+        }
+
+        std::array<vr::TrackedDevicePose_t, vr::k_unMaxTrackedDeviceCount> poses{};
+        vr::VRSystem()->GetDeviceToAbsoluteTrackingPose(
+            vr::TrackingUniverseStanding, 0.0f, poses.data(), vr::k_unMaxTrackedDeviceCount);
+        if (!poses[device].bPoseIsValid) {
+            return false;
+        }
+        out = Multiply34(poses[device].mDeviceToAbsoluteTracking, device_to_overlay);
+        return true;
+    }
+
+    return false;
+}
+
+void VROverlayManager::ApplyGrabTransform(size_t index, const OverlayRuntimeState& state) {
+    if (!available_ || index >= overlays_.size() || !state.grab_active) {
+        return;
+    }
+    auto& ov = overlays_[index];
+    auto* overlay = vr::VROverlay();
+    if (!overlay || ov.handle == vr::k_ulOverlayHandleInvalid || !state.visible) {
+        return;
+    }
+
+    const auto transform = MakeWorldFixedTransform(state);
+    overlay->SetOverlayTransformAbsolute(ov.handle, vr::TrackingUniverseStanding, &transform);
+    overlay->SetOverlayWidthInMeters(ov.handle, ov.config.width_meters);
+    overlay->SetOverlayAlpha(ov.handle, state.opacity);
+    overlay->ShowOverlay(ov.handle);
 }
 
 vr::HmdMatrix34_t VROverlayManager::HandAttachTransform(
@@ -530,6 +592,16 @@ void VROverlayManager::ApplyOverlayTransform(
     auto* overlay = vr::VROverlay();
     if (!state.visible) {
         overlay->HideOverlay(ov.handle);
+        return;
+    }
+
+    if (state.grab_active) {
+        const auto transform = MakeWorldFixedTransform(state);
+        overlay->SetOverlayTransformAbsolute(
+            ov.handle, vr::TrackingUniverseStanding, &transform);
+        overlay->SetOverlayWidthInMeters(ov.handle, ov.config.width_meters);
+        overlay->SetOverlayAlpha(ov.handle, state.opacity);
+        overlay->ShowOverlay(ov.handle);
         return;
     }
 

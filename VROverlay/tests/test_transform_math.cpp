@@ -1,0 +1,60 @@
+#include "OpenVRBridge/TransformMath.h"
+
+#include <cmath>
+#include <cstdio>
+
+namespace {
+
+int expect(bool cond, const char* msg) {
+    if (!cond) {
+        std::printf("FAIL: %s\n", msg);
+        return 1;
+    }
+    return 0;
+}
+
+bool Near(float a, float b, float eps = 1e-4f) {
+    return std::fabs(a - b) <= eps;
+}
+
+}  // namespace
+
+int test_transform_math() {
+    int failed = 0;
+
+    const auto identity = vro::IdentityTransform();
+    const auto translated = vro::TranslationTransform(1.0f, 2.0f, 3.0f);
+    const auto round_trip = vro::Multiply34(
+        vro::InvertRigidTransform(translated),
+        translated);
+    failed += expect(Near(round_trip.m[0][3], 0.0f), "invert translation x");
+    failed += expect(Near(round_trip.m[1][3], 0.0f), "invert translation y");
+    failed += expect(Near(round_trip.m[2][3], 0.0f), "invert translation z");
+
+    auto controller = identity;
+    auto overlay = vro::TranslationTransform(0.0f, 1.2f, -1.5f);
+    const auto relative = vro::Multiply34(vro::InvertRigidTransform(controller), overlay);
+    vro::SetTranslation(controller, 0.25f, 0.0f, 0.0f);
+    const auto moved = vro::ComposeGrabTransform(controller, relative);
+    failed += expect(Near(moved.m[0][3], 0.25f), "grab translation x");
+    failed += expect(Near(moved.m[1][3], 1.2f), "grab translation y");
+    failed += expect(Near(moved.m[2][3], -1.5f), "grab translation z");
+
+    controller = identity;
+    overlay = identity;
+    const auto rotate_relative =
+        vro::Multiply34(vro::InvertRigidTransform(controller), overlay);
+    controller.m[0][0] = 0.0f;
+    controller.m[0][2] = 1.0f;
+    controller.m[2][0] = -1.0f;
+    controller.m[2][2] = 0.0f;
+    const auto rotated = vro::ComposeGrabTransform(controller, rotate_relative);
+    failed += expect(Near(rotated.m[0][0], 0.0f), "grab rotation 00");
+    failed += expect(Near(rotated.m[0][2], 1.0f), "grab rotation 02");
+    failed += expect(Near(rotated.m[2][0], -1.0f), "grab rotation 20");
+
+    if (failed == 0) {
+        std::printf("PASS: transform_math\n");
+    }
+    return failed > 0 ? 1 : 0;
+}

@@ -10,6 +10,7 @@ extern int test_embedded_shaders();
 extern int test_transparency_processor();
 extern int test_cpu_features();
 extern int test_overlay_attach();
+extern int test_transform_math();
 extern int test_overlay_controller();
 extern int test_overlay_placement();
 extern int test_overlay_input();
@@ -29,6 +30,7 @@ int main() {
     failed += test_embedded_shaders();
     failed += test_transparency_processor();
     failed += test_overlay_attach();
+    failed += test_transform_math();
     failed += test_overlay_controller();
     failed += test_overlay_placement();
     failed += test_overlay_input();

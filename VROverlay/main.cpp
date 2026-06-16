@@ -136,7 +136,9 @@ void ProcessHudInput(
     vro::ControllerInputSample left_sample{};
     const bool left_ok = input.PollController(left, left_sample);
 
-    if (!config.wrist_hud.enabled && left_ok && left_sample.grip_pressed && !left_grip_was_pressed) {
+    const bool skip_left_grab_begin =
+        !config.wrist_hud.enabled && left_ok && left_sample.grip_pressed && !left_grip_was_pressed;
+    if (skip_left_grab_begin) {
         config.wrist_hud.enabled = true;
         vr.SetWristHudVisible(true);
     }
@@ -179,24 +181,30 @@ void ProcessHudInput(
     left_grip_was_pressed = left_ok && left_sample.grip_pressed;
 
     const size_t overlay_index = hud_model.selected_overlay;
-    if (overlay_index >= controller.Count()) {
-        return;
-    }
-    const auto& state = controller.State(overlay_index);
-    uint32_t grab_controller = vr::k_unTrackedDeviceIndexInvalid;
-    if (vro::HandAttachUsesLeftController(state.attach)) {
-        grab_controller = vr.LeftControllerIndex();
-    } else if (vro::HandAttachUsesRightController(state.attach)) {
-        grab_controller = vr.RightControllerIndex();
-    }
-
-    if (grab_controller != vr::k_unTrackedDeviceIndexInvalid) {
-        vro::ControllerInputSample grab_sample{};
-        if (input.PollController(grab_controller, grab_sample)) {
-            input.UpdateGrab(controller, overlay_index, grab_sample);
-            if (!grab_sample.grip_pressed && state.grab_active) {
-                SyncOverlayRuntime(overlay_index, controller, router, vr, config);
+    if (overlay_index < controller.Count()) {
+        const auto grab_update = input.UpdateDesktopGrab(
+            controller, overlay_index, left, right, skip_left_grab_begin);
+        switch (grab_update.action) {
+            case vro::DesktopGrabAction::Begin: {
+                vr::HmdMatrix34_t overlay_world{};
+                if (vr.TryGetOverlayWorldTransform(overlay_index, overlay_world)) {
+                    controller.BeginGrab(
+                        overlay_index,
+                        grab_update.device_index,
+                        grab_update.controller_pose,
+                        overlay_world);
+                    vr.ApplyGrabTransform(overlay_index, controller.State(overlay_index));
+                }
+                break;
             }
+            case vro::DesktopGrabAction::Update:
+                vr.ApplyGrabTransform(overlay_index, controller.State(overlay_index));
+                break;
+            case vro::DesktopGrabAction::Ended:
+                SyncOverlayRuntime(overlay_index, controller, router, vr, config);
+                break;
+            case vro::DesktopGrabAction::None:
+                break;
         }
     }
 }

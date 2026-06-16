@@ -1,0 +1,77 @@
+#pragma once
+
+#include <openvr.h>
+
+namespace vro {
+
+[[nodiscard]] inline vr::HmdMatrix34_t IdentityTransform() noexcept {
+    vr::HmdMatrix34_t matrix{};
+    matrix.m[0][0] = 1.0f;
+    matrix.m[1][1] = 1.0f;
+    matrix.m[2][2] = 1.0f;
+    return matrix;
+}
+
+inline void SetTranslation(vr::HmdMatrix34_t& matrix, float x, float y, float z) noexcept {
+    matrix.m[0][3] = x;
+    matrix.m[1][3] = y;
+    matrix.m[2][3] = z;
+}
+
+inline void ExtractTranslation(
+    const vr::HmdMatrix34_t& matrix,
+    float& x,
+    float& y,
+    float& z) noexcept {
+    x = matrix.m[0][3];
+    y = matrix.m[1][3];
+    z = matrix.m[2][3];
+}
+
+[[nodiscard]] inline vr::HmdMatrix34_t TranslationTransform(float x, float y, float z) noexcept {
+    auto matrix = IdentityTransform();
+    SetTranslation(matrix, x, y, z);
+    return matrix;
+}
+
+[[nodiscard]] inline vr::HmdMatrix34_t Multiply34(
+    const vr::HmdMatrix34_t& a,
+    const vr::HmdMatrix34_t& b) noexcept {
+    vr::HmdMatrix34_t out{};
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            out.m[i][j] =
+                a.m[i][0] * b.m[0][j] + a.m[i][1] * b.m[1][j] + a.m[i][2] * b.m[2][j];
+        }
+        out.m[i][3] =
+            a.m[i][0] * b.m[0][3] + a.m[i][1] * b.m[1][3] + a.m[i][2] * b.m[2][3] + a.m[i][3];
+    }
+    return out;
+}
+
+[[nodiscard]] inline vr::HmdMatrix34_t InvertRigidTransform(const vr::HmdMatrix34_t& matrix) noexcept {
+    vr::HmdMatrix34_t inverse{};
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            inverse.m[i][j] = matrix.m[j][i];
+        }
+    }
+    inverse.m[0][3] = -(
+        inverse.m[0][0] * matrix.m[0][3] + inverse.m[0][1] * matrix.m[1][3] +
+        inverse.m[0][2] * matrix.m[2][3]);
+    inverse.m[1][3] = -(
+        inverse.m[1][0] * matrix.m[0][3] + inverse.m[1][1] * matrix.m[1][3] +
+        inverse.m[1][2] * matrix.m[2][3]);
+    inverse.m[2][3] = -(
+        inverse.m[2][0] * matrix.m[0][3] + inverse.m[2][1] * matrix.m[1][3] +
+        inverse.m[2][2] * matrix.m[2][3]);
+    return inverse;
+}
+
+[[nodiscard]] inline vr::HmdMatrix34_t ComposeGrabTransform(
+    const vr::HmdMatrix34_t& controller_world,
+    const vr::HmdMatrix34_t& grab_relative) noexcept {
+    return Multiply34(controller_world, grab_relative);
+}
+
+}  // namespace vro

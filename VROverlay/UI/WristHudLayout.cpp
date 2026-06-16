@@ -200,14 +200,8 @@ bool ApplyHudParameterAtU(
             }
             state.opacity = t;
             return true;
-        case HudParameter::GrabMove: {
-            const bool next = t >= 0.5f;
-            if (state.grab_active == next) {
-                return false;
-            }
-            state.grab_active = next;
-            return true;
-        }
+        case HudParameter::GrabMove:
+            return false;
         case HudParameter::HudPanel:
             out_hud_enabled = t >= 0.5f;
             return out_hud_enabled != hud_enabled;
@@ -258,7 +252,7 @@ WristHudModel BuildWristHudModel(
     const size_t opacity_line_index = AppendHudLine(model, {opacity_line});
 
     const size_t move_line =
-        AppendHudLine(model, {state.grab_active ? L"MOVE ON" : L"MOVE OFF"});
+        AppendHudLine(model, {state.grab_active ? L"GRIPPING" : L"GRIP MOVE"});
     const size_t hud_line = AppendHudLine(model, {hud_enabled ? L"HUD ON" : L"HUD OFF"});
     AppendHudLine(model, {L"AIM POINT TRIG SLIDE"});
 

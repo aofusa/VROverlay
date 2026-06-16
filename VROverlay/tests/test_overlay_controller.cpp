@@ -1,4 +1,5 @@
 #include "OpenVRBridge/OverlayController.h"
+#include "OpenVRBridge/TransformMath.h"
 
 #include <cstdio>
 
@@ -34,14 +35,32 @@ int test_overlay_controller() {
     controller.AdjustOpacity(0, 0.1f);
     failed += expect(controller.State(0).opacity > 0.89f, "opacity up");
 
-    controller.BeginGrab(0);
-    controller.ApplyGrabDelta(0, 0.1f, 0.2f, -0.3f);
+    const auto overlay_world = vro::TranslationTransform(0.0f, 1.2f, -1.5f);
+    auto controller_pose = vro::IdentityTransform();
+    controller.BeginGrab(0, 1, controller_pose, overlay_world);
     failed += expect(controller.State(0).grab_active, "grab active");
-    failed += expect(controller.State(0).attach_offset_x > 0.09f, "grab delta x");
+    failed += expect(controller.State(0).grab_device == 1, "grab device");
+
+    vro::SetTranslation(controller_pose, 0.1f, 0.2f, -0.3f);
+    controller.UpdateGrabTransform(0, controller_pose);
+    failed += expect(controller.State(0).world_x > 0.09f, "grab delta x");
+    failed += expect(controller.State(0).world_y > 1.39f, "grab delta y");
+    failed += expect(controller.State(0).world_z < -1.79f, "grab delta z");
+    failed += expect(controller.State(0).has_world_rotation, "grab rotation flag");
 
     controller.EndGrab(0);
     failed += expect(!controller.State(0).grab_active, "grab ended");
+    failed += expect(
+        controller.State(0).attach == vro::HandAttachMode::WorldFixed,
+        "grab ends world fixed");
 
+    controller.CycleAttachMode(0);
+    failed += expect(
+        controller.State(0).attach == vro::HandAttachMode::None,
+        "cycle from world fixed to head attach");
+
+    controller.MutableState(0).attach = vro::HandAttachMode::RightPalm;
+    vro::OverlayController::ApplyAttachPlacementDefaults(controller.MutableState(0));
     controller.CycleAttachMode(0);
     failed += expect(
         controller.State(0).attach == vro::HandAttachMode::RightDorsal,

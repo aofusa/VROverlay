@@ -36,6 +36,11 @@ public:
     void UpdateWristHudTexture(ID3D12Resource* texture);
     void SetWristHudVisible(bool visible);
     void UpdateTrackingTransforms(const OverlayController& controller);
+    void ApplyGrabTransform(size_t index, const OverlayRuntimeState& state);
+
+    [[nodiscard]] bool TryGetOverlayWorldTransform(
+        size_t index,
+        vr::HmdMatrix34_t& out) const noexcept;
 
     void StartEventThread();
     void StopEventThread();

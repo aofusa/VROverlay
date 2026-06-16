@@ -1,4 +1,5 @@
 #include "OpenVRBridge/OverlayInputHandler.h"
+#include "OpenVRBridge/TransformMath.h"
 
 #include <algorithm>
 #include <array>
@@ -57,21 +58,6 @@ Vec3 Normalize(Vec3 v) noexcept {
         return {};
     }
     return Scale(v, 1.0f / len);
-}
-
-vr::HmdMatrix34_t Multiply34(
-    const vr::HmdMatrix34_t& a,
-    const vr::HmdMatrix34_t& b) noexcept {
-    vr::HmdMatrix34_t out{};
-    for (int i = 0; i < 3; ++i) {
-        for (int j = 0; j < 3; ++j) {
-            out.m[i][j] =
-                a.m[i][0] * b.m[0][j] + a.m[i][1] * b.m[1][j] + a.m[i][2] * b.m[2][j];
-        }
-        out.m[i][3] =
-            a.m[i][0] * b.m[0][3] + a.m[i][1] * b.m[1][3] + a.m[i][2] * b.m[2][3] + a.m[i][3];
-    }
-    return out;
 }
 
 bool TryOpenVrRaycast(
@@ -202,8 +188,8 @@ ControllerPoseSample ComputeDelta(
 }
 
 void OverlayInputHandler::Reset() noexcept {
-    last_grab_pose_ = {};
-    has_last_grab_pose_ = false;
+    left_grip_was_pressed_ = false;
+    right_grip_was_pressed_ = false;
 }
 
 bool OverlayInputHandler::PollController(
@@ -229,8 +215,13 @@ bool OverlayInputHandler::PollController(
         (state.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Trigger)) != 0;
     out.grip_pressed =
         (state.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_Grip)) != 0;
-    out.pose = ExtractPosition(poses[device_index]);
-    return out.pose.valid;
+    const auto& device_pose = poses[device_index];
+    out.pose = ExtractPosition(device_pose);
+    out.pose_valid = out.pose.valid;
+    if (out.pose_valid) {
+        out.pose_matrix = device_pose.mDeviceToAbsoluteTracking;
+    }
+    return out.pose_valid;
 }
 
 bool OverlayInputHandler::RaycastHudPointer(
@@ -285,31 +276,63 @@ bool OverlayInputHandler::RaycastHudPointerBest(
     return false;
 }
 
-void OverlayInputHandler::UpdateGrab(
+DesktopGrabUpdate OverlayInputHandler::UpdateDesktopGrab(
     OverlayController& controller,
     size_t overlay_index,
-    const ControllerInputSample& input) noexcept {
+    uint32_t left_device,
+    uint32_t right_device,
+    bool skip_left_grab_begin) noexcept {
+    DesktopGrabUpdate update{};
+    if (overlay_index >= controller.Count()) {
+        return update;
+    }
+
+    vro::ControllerInputSample left_sample{};
+    vro::ControllerInputSample right_sample{};
+    const bool left_ok = PollController(left_device, left_sample);
+    const bool right_ok = PollController(right_device, right_sample);
+
     auto& state = controller.MutableState(overlay_index);
-    if (!state.grab_active) {
-        has_last_grab_pose_ = false;
-        return;
-    }
-    if (!input.grip_pressed) {
-        controller.EndGrab(overlay_index);
-        Reset();
-        return;
-    }
-    if (!input.pose.valid) {
-        return;
-    }
-    if (has_last_grab_pose_) {
-        const auto delta = ComputeDelta(last_grab_pose_, input.pose);
-        if (delta.valid) {
-            controller.ApplyGrabDelta(overlay_index, delta.x, delta.y, delta.z);
+
+    if (state.grab_active) {
+        vro::ControllerInputSample active_sample{};
+        const bool active_ok = PollController(state.grab_device, active_sample);
+        if (!active_ok || !active_sample.grip_pressed) {
+            controller.EndGrab(overlay_index);
+            update.action = DesktopGrabAction::Ended;
+        } else if (active_sample.pose_valid) {
+            controller.UpdateGrabTransform(overlay_index, active_sample.pose_matrix);
+            update.action = DesktopGrabAction::Update;
+            update.device_index = state.grab_device;
+            update.controller_pose = active_sample.pose_matrix;
+        }
+    } else if (state.visible) {
+        const bool right_edge =
+            right_ok && right_sample.grip_pressed && !right_grip_was_pressed_;
+        const bool left_edge =
+            !skip_left_grab_begin && left_ok && left_sample.grip_pressed && !left_grip_was_pressed_;
+
+        uint32_t begin_device = vr::k_unTrackedDeviceIndexInvalid;
+        const vro::ControllerInputSample* begin_sample = nullptr;
+        if (right_edge) {
+            begin_device = right_device;
+            begin_sample = &right_sample;
+        } else if (left_edge) {
+            begin_device = left_device;
+            begin_sample = &left_sample;
+        }
+
+        if (begin_device != vr::k_unTrackedDeviceIndexInvalid && begin_sample != nullptr &&
+            begin_sample->pose_valid) {
+            update.action = DesktopGrabAction::Begin;
+            update.device_index = begin_device;
+            update.controller_pose = begin_sample->pose_matrix;
         }
     }
-    last_grab_pose_ = input.pose;
-    has_last_grab_pose_ = true;
+
+    left_grip_was_pressed_ = left_ok && left_sample.grip_pressed;
+    right_grip_was_pressed_ = right_ok && right_sample.grip_pressed;
+    return update;
 }
 
 }  // namespace vro

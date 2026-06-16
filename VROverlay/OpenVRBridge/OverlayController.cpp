@@ -1,6 +1,7 @@
 #include "OpenVRBridge/OverlayController.h"
 #include "Config/OverlayAttach.h"
 #include "OpenVRBridge/OverlayPlacement.h"
+#include "OpenVRBridge/TransformMath.h"
 
 #include <algorithm>
 
@@ -25,6 +26,10 @@ void NormalizeLegacyHandOffsets(OverlayRuntimeState& state) noexcept {
 
 }  // namespace
 
+void OverlayController::SyncWorldTranslation(OverlayRuntimeState& state) noexcept {
+    ExtractTranslation(state.world_transform, state.world_x, state.world_y, state.world_z);
+}
+
 void OverlayController::ApplyAttachPlacementDefaults(OverlayRuntimeState& state) noexcept {
     switch (state.attach) {
         case HandAttachMode::None:
@@ -37,6 +42,8 @@ void OverlayController::ApplyAttachPlacementDefaults(OverlayRuntimeState& state)
                 state.world_x = 0.0f;
                 state.world_y = 1.2f;
                 state.world_z = -1.5f;
+                state.world_transform = TranslationTransform(state.world_x, state.world_y, state.world_z);
+                state.has_world_rotation = false;
             }
             state.has_custom_world = true;
             break;
@@ -66,6 +73,7 @@ void OverlayController::Configure(const std::vector<OverlayConfig>& configs) {
             .world_y = cfg.has_custom_placement ? cfg.place_y : cfg.pos_y,
             .world_z = cfg.has_custom_placement ? cfg.place_z : cfg.pos_z,
             .has_custom_world = cfg.has_custom_placement || HandAttachIsWorldFixed(cfg.hand_attach)};
+        state.world_transform = TranslationTransform(state.world_x, state.world_y, state.world_z);
         NormalizeLegacyHandOffsets(state);
         states_.push_back(state);
     }
@@ -109,36 +117,52 @@ void OverlayController::CycleAttachMode(size_t index) noexcept {
     ApplyAttachPlacementDefaults(states_[index]);
 }
 
-void OverlayController::BeginGrab(size_t index) noexcept {
+void OverlayController::BeginGrab(
+    size_t index,
+    uint32_t device_index,
+    const vr::HmdMatrix34_t& controller_world,
+    const vr::HmdMatrix34_t& overlay_world) noexcept {
     if (index >= states_.size()) {
         return;
     }
-    states_[index].grab_active = true;
+    auto& state = states_[index];
+    state.grab_active = true;
+    state.grab_device = device_index;
+    state.grab_relative = Multiply34(InvertRigidTransform(controller_world), overlay_world);
+    state.world_transform = overlay_world;
+    SyncWorldTranslation(state);
+    state.has_custom_world = true;
+    state.has_world_rotation = true;
+}
+
+void OverlayController::UpdateGrabTransform(
+    size_t index,
+    const vr::HmdMatrix34_t& controller_world) noexcept {
+    if (index >= states_.size() || !states_[index].grab_active) {
+        return;
+    }
+    auto& state = states_[index];
+    state.world_transform = ComposeGrabTransform(controller_world, state.grab_relative);
+    SyncWorldTranslation(state);
+    state.has_custom_world = true;
+    state.has_world_rotation = true;
 }
 
 void OverlayController::EndGrab(size_t index) noexcept {
     if (index >= states_.size()) {
         return;
     }
-    states_[index].grab_active = false;
-}
-
-void OverlayController::ApplyGrabDelta(size_t index, float dx, float dy, float dz) noexcept {
-    if (index >= states_.size() || !states_[index].grab_active) {
+    auto& state = states_[index];
+    if (!state.grab_active) {
         return;
     }
-    auto& state = states_[index];
-    const PlacementDelta delta{.x = dx, .y = dy, .z = dz};
-    if (HandAttachIsWorldFixed(state.attach)) {
-        AccumulateOffset(state.world_x, state.world_y, state.world_z, delta);
-        state.has_custom_world = true;
-    } else {
-        AccumulateOffset(
-            state.attach_offset_x,
-            state.attach_offset_y,
-            state.attach_offset_z,
-            delta);
-    }
+    state.grab_active = false;
+    state.grab_device = vr::k_unTrackedDeviceIndexInvalid;
+    state.grab_relative = {};
+    state.attach = HandAttachMode::WorldFixed;
+    state.has_custom_world = true;
+    state.has_world_rotation = true;
+    SyncWorldTranslation(state);
 }
 
 void OverlayController::SyncToConfig(size_t index, OverlayConfig& config) const noexcept {

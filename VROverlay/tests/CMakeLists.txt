@@ -10,6 +10,7 @@ set(TEST_SOURCES
     test_thread_affinity.cpp
     test_cpu_features.cpp
     test_overlay_attach.cpp
+    test_transform_math.cpp
     test_overlay_controller.cpp
     test_overlay_placement.cpp
     test_overlay_input.cpp
