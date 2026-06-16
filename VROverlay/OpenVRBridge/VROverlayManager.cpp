@@ -212,7 +212,7 @@ void VROverlayManager::ApplyGrabTransform(size_t index, const OverlayRuntimeStat
 
     const auto transform = MakeWorldFixedTransform(state);
     overlay->SetOverlayTransformAbsolute(ov.handle, vr::TrackingUniverseStanding, &transform);
-    overlay->SetOverlayWidthInMeters(ov.handle, ov.config.width_meters);
+    overlay->SetOverlayWidthInMeters(ov.handle, state.width_meters);
     overlay->SetOverlayAlpha(ov.handle, state.opacity);
     overlay->ShowOverlay(ov.handle);
 }
@@ -557,7 +557,7 @@ void VROverlayManager::ApplyOverlayTransform(
     ov.config.visible = state.visible;
     ov.config.opacity = state.opacity;
     ov.config.hand_attach = state.attach;
-    ov.config.width_meters = WidthForAttachMode(state.attach);
+    ov.config.width_meters = state.width_meters;
 
     auto* overlay = vr::VROverlay();
     if (!state.visible) {

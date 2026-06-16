@@ -137,8 +137,10 @@ void ProcessHudInput(
     vro::ControllerInputSample left_sample{};
     const bool left_ok = input.PollController(left, left_sample);
 
+    const bool left_grip_now =
+        left_ok && vro::OverlayInputHandler::GripEngaged(left_sample.grip_value, input.LeftGripEngaged());
     const bool skip_left_grab_begin =
-        !config.wrist_hud.enabled && left_ok && left_sample.grip_pressed && !left_grip_was_pressed;
+        !config.wrist_hud.enabled && left_grip_now && !left_grip_was_pressed;
     if (skip_left_grab_begin) {
         config.wrist_hud.enabled = true;
         vr.SetWristHudVisible(true);
@@ -179,8 +181,6 @@ void ProcessHudInput(
         hud_visual = {};
     }
 
-    left_grip_was_pressed = left_ok && left_sample.grip_pressed;
-
     const size_t overlay_index = hud_model.selected_overlay;
     if (overlay_index < controller.Count()) {
         const auto grab_update = input.UpdateDesktopGrab(
@@ -199,7 +199,12 @@ void ProcessHudInput(
                 break;
             }
             case vro::DesktopGrabAction::Update:
-                vr.ApplyGrabTransform(overlay_index, controller.State(overlay_index));
+                if (grab_update.transform_dirty || grab_update.width_dirty) {
+                    vr.ApplyGrabTransform(overlay_index, controller.State(overlay_index));
+                }
+                if (grab_update.width_dirty) {
+                    SyncOverlayRuntime(overlay_index, controller, router, vr, config);
+                }
                 break;
             case vro::DesktopGrabAction::Ended:
                 SyncOverlayRuntime(overlay_index, controller, router, vr, config);
@@ -208,6 +213,8 @@ void ProcessHudInput(
                 break;
         }
     }
+
+    left_grip_was_pressed = input.LeftGripWasEngaged();
 }
 
 void MonitorThreadProc(vro::BatteryPoller& battery) {

@@ -10,6 +10,11 @@ namespace vro {
 namespace {
 
 constexpr float kWristHudTextureAspect = 512.0f / 256.0f;
+constexpr float kGripPressThreshold = 0.35f;
+constexpr float kGripReleaseThreshold = 0.25f;
+constexpr float kTriggerPressThreshold = 0.35f;
+constexpr float kStickDeadzone = 0.15f;
+constexpr float kGrabDepthSpeed = 0.008f;
 
 struct Vec3 {
     float x = 0.0f;
@@ -254,7 +259,39 @@ ControllerPoseSample ComputeDelta(
     return delta;
 }
 
+float OverlayInputHandler::ApplyStickDeadzone(float value) noexcept {
+    if (std::fabs(value) < kStickDeadzone) {
+        return 0.0f;
+    }
+    const float sign = value < 0.0f ? -1.0f : 1.0f;
+    return sign * (std::fabs(value) - kStickDeadzone) / (1.0f - kStickDeadzone);
+}
+
+bool OverlayInputHandler::GripEngaged(float grip_value, bool was_engaged) noexcept {
+    return was_engaged ? grip_value >= kGripReleaseThreshold : grip_value >= kGripPressThreshold;
+}
+
+float ReadJoystickY(const vr::VRControllerState_t& state) noexcept {
+    float y = state.rAxis[2].y;
+    if (std::fabs(y) < 1e-3f) {
+        y = state.rAxis[3].y;
+    }
+    if (std::fabs(y) < 1e-3f) {
+        y = state.rAxis[1].y;
+    }
+    return y;
+}
+
+float ReadGripValue(const vr::VRControllerState_t& state) noexcept {
+    const float axis_grip = state.rAxis[1].x;
+    const bool grip_button =
+        (state.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_Grip)) != 0;
+    return std::max(axis_grip, grip_button ? 1.0f : 0.0f);
+}
+
 void OverlayInputHandler::Reset() noexcept {
+    left_grip_engaged_ = false;
+    right_grip_engaged_ = false;
     left_grip_was_pressed_ = false;
     right_grip_was_pressed_ = false;
 }
@@ -278,10 +315,13 @@ bool OverlayInputHandler::PollController(
     vr::VRSystem()->GetDeviceToAbsoluteTrackingPose(
         vr::TrackingUniverseStanding, 0.0f, poses.data(), vr::k_unMaxTrackedDeviceCount);
 
+    out.trigger_value = state.rAxis[0].x;
+    out.grip_value = ReadGripValue(state);
+    out.joystick_y = ReadJoystickY(state);
     out.trigger_pressed =
+        out.trigger_value >= kTriggerPressThreshold ||
         (state.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Trigger)) != 0;
-    out.grip_pressed =
-        (state.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_Grip)) != 0;
+    out.grip_pressed = out.grip_value >= kGripPressThreshold;
     const auto& device_pose = poses[device_index];
     out.pose = ExtractPosition(device_pose);
     out.pose_valid = out.pose.valid;
@@ -392,12 +432,29 @@ DesktopGrabUpdate OverlayInputHandler::UpdateDesktopGrab(
     const bool left_ok = PollController(left_device, left_sample);
     const bool right_ok = PollController(right_device, right_sample);
 
+    const bool prev_left_grip_engaged = left_grip_engaged_;
+    const bool prev_right_grip_engaged = right_grip_engaged_;
+    const bool left_grip_engaged =
+        left_ok && GripEngaged(left_sample.grip_value, prev_left_grip_engaged);
+    const bool right_grip_engaged =
+        right_ok && GripEngaged(right_sample.grip_value, prev_right_grip_engaged);
+    left_grip_engaged_ = left_grip_engaged;
+    right_grip_engaged_ = right_grip_engaged;
+
     auto& state = controller.MutableState(overlay_index);
 
     if (state.grab_active) {
         vro::ControllerInputSample active_sample{};
         const bool active_ok = PollController(state.grab_device, active_sample);
-        if (!active_ok || !active_sample.grip_pressed) {
+        const bool was_active_grip_engaged =
+            state.grab_device == left_device
+                ? prev_left_grip_engaged
+                : state.grab_device == right_device
+                    ? prev_right_grip_engaged
+                    : true;
+        const bool active_grip_engaged =
+            active_ok && GripEngaged(active_sample.grip_value, was_active_grip_engaged);
+        if (!active_ok || !active_grip_engaged) {
             GrabReleaseContext release{};
             vr::HmdMatrix34_t attach_pose{};
             vr::HmdMatrix34_t hmd_pose{};
@@ -428,16 +485,31 @@ DesktopGrabUpdate OverlayInputHandler::UpdateDesktopGrab(
             controller.EndGrab(overlay_index, release);
             update.action = DesktopGrabAction::Ended;
         } else if (active_sample.pose_valid) {
+            const float width_before = controller.State(overlay_index).width_meters;
             controller.UpdateGrabTransform(overlay_index, active_sample.pose_matrix);
+            controller.UpdateGrabResize(
+                overlay_index,
+                active_sample.pose_matrix,
+                active_sample.trigger_pressed);
+
+            if (right_ok) {
+                const float stick_y = ApplyStickDeadzone(right_sample.joystick_y);
+                if (stick_y != 0.0f) {
+                    controller.NudgeGrabDepth(overlay_index, stick_y * kGrabDepthSpeed);
+                }
+            }
+
             update.action = DesktopGrabAction::Update;
             update.device_index = state.grab_device;
             update.controller_pose = active_sample.pose_matrix;
+            update.transform_dirty = true;
+            update.width_dirty =
+                controller.State(overlay_index).width_meters != width_before;
         }
     } else if (state.visible) {
-        const bool right_edge =
-            right_ok && right_sample.grip_pressed && !right_grip_was_pressed_;
+        const bool right_edge = right_grip_engaged && !right_grip_was_pressed_;
         const bool left_edge =
-            !skip_left_grab_begin && left_ok && left_sample.grip_pressed && !left_grip_was_pressed_;
+            !skip_left_grab_begin && left_grip_engaged && !left_grip_was_pressed_;
 
         uint32_t begin_device = vr::k_unTrackedDeviceIndexInvalid;
         const vro::ControllerInputSample* begin_sample = nullptr;
@@ -457,8 +529,8 @@ DesktopGrabUpdate OverlayInputHandler::UpdateDesktopGrab(
         }
     }
 
-    left_grip_was_pressed_ = left_ok && left_sample.grip_pressed;
-    right_grip_was_pressed_ = right_ok && right_sample.grip_pressed;
+    left_grip_was_pressed_ = left_grip_engaged;
+    right_grip_was_pressed_ = right_grip_engaged;
     return update;
 }
 

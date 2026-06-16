@@ -74,4 +74,21 @@ inline void ExtractTranslation(
     return Multiply34(controller_world, grab_relative);
 }
 
+inline void TranslateAlongLocalAxis(
+    vr::HmdMatrix34_t& matrix,
+    int axis_column,
+    float delta) noexcept {
+    matrix.m[0][3] += matrix.m[0][axis_column] * delta;
+    matrix.m[1][3] += matrix.m[1][axis_column] * delta;
+    matrix.m[2][3] += matrix.m[2][axis_column] * delta;
+}
+
+[[nodiscard]] inline float ProjectOntoAxis(
+    const vr::HmdMatrix34_t& matrix,
+    int axis_column) noexcept {
+    return matrix.m[0][3] * matrix.m[0][axis_column] +
+           matrix.m[1][3] * matrix.m[1][axis_column] +
+           matrix.m[2][3] * matrix.m[2][axis_column];
+}
+
 }  // namespace vro

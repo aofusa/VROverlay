@@ -56,6 +56,7 @@ void OverlayController::SyncWorldTranslation(OverlayRuntimeState& state) noexcep
 
 void OverlayController::ApplyAttachPlacementDefaults(OverlayRuntimeState& state) noexcept {
     ClearCustomAttachTransform(state);
+    state.width_meters = WidthForAttachMode(state.attach);
     switch (state.attach) {
         case HandAttachMode::None:
             state.attach_offset_x = 0.0f;
@@ -90,6 +91,9 @@ void OverlayController::Configure(const std::vector<OverlayConfig>& configs) {
         OverlayRuntimeState state{
             .visible = cfg.visible,
             .opacity = cfg.opacity,
+            .width_meters = cfg.width_meters > 0.0f
+                ? cfg.width_meters
+                : WidthForAttachMode(cfg.hand_attach),
             .attach = cfg.hand_attach,
             .attach_offset_x = cfg.pos_x,
             .attach_offset_y = cfg.pos_y,
@@ -158,6 +162,9 @@ void OverlayController::BeginGrab(
     state.grab_active = true;
     state.grab_device = device_index;
     state.grab_relative = Multiply34(InvertRigidTransform(controller_world), overlay_world);
+    state.grab_depth_offset = 0.0f;
+    state.grab_resize_tracking = false;
+    state.grab_resize_last_forward_pos = 0.0f;
     state.world_transform = overlay_world;
     SyncWorldTranslation(state);
     state.has_custom_world = true;
@@ -172,9 +179,52 @@ void OverlayController::UpdateGrabTransform(
     }
     auto& state = states_[index];
     state.world_transform = ComposeGrabTransform(controller_world, state.grab_relative);
+    if (state.grab_depth_offset != 0.0f) {
+        TranslateAlongLocalAxis(state.world_transform, 2, state.grab_depth_offset);
+    }
     SyncWorldTranslation(state);
     state.has_custom_world = true;
     state.has_world_rotation = true;
+}
+
+void OverlayController::NudgeGrabDepth(size_t index, float delta_meters) noexcept {
+    if (index >= states_.size() || !states_[index].grab_active || delta_meters == 0.0f) {
+        return;
+    }
+    auto& state = states_[index];
+    state.grab_depth_offset += delta_meters;
+    TranslateAlongLocalAxis(state.world_transform, 2, delta_meters);
+    SyncWorldTranslation(state);
+}
+
+void OverlayController::UpdateGrabResize(
+    size_t index,
+    const vr::HmdMatrix34_t& controller_world,
+    bool trigger_pressed) noexcept {
+    if (index >= states_.size() || !states_[index].grab_active) {
+        return;
+    }
+    auto& state = states_[index];
+    constexpr float kMinWidth = 0.08f;
+    constexpr float kMaxWidth = 3.0f;
+    constexpr float kResizeSensitivity = 2.5f;
+
+    const float forward_pos = ProjectOntoAxis(controller_world, 2);
+    if (!trigger_pressed) {
+        state.grab_resize_tracking = false;
+        return;
+    }
+    if (!state.grab_resize_tracking) {
+        state.grab_resize_tracking = true;
+        state.grab_resize_last_forward_pos = forward_pos;
+        return;
+    }
+
+    const float delta = (forward_pos - state.grab_resize_last_forward_pos) * kResizeSensitivity;
+    state.grab_resize_last_forward_pos = forward_pos;
+    if (delta != 0.0f) {
+        state.width_meters = std::clamp(state.width_meters + delta, kMinWidth, kMaxWidth);
+    }
 }
 
 void OverlayController::EndGrab(size_t index, const GrabReleaseContext& release) noexcept {
@@ -223,6 +273,9 @@ void OverlayController::EndGrab(size_t index, const GrabReleaseContext& release)
     state.grab_active = false;
     state.grab_device = vr::k_unTrackedDeviceIndexInvalid;
     state.grab_relative = {};
+    state.grab_depth_offset = 0.0f;
+    state.grab_resize_tracking = false;
+    state.grab_resize_last_forward_pos = 0.0f;
 }
 
 void OverlayController::SyncToConfig(size_t index, OverlayConfig& config) const noexcept {
@@ -236,7 +289,7 @@ void OverlayController::SyncToConfig(size_t index, OverlayConfig& config) const 
     config.pos_x = state.attach_offset_x;
     config.pos_y = state.attach_offset_y;
     config.pos_z = state.attach_offset_z;
-    config.width_meters = WidthForAttachMode(state.attach);
+    config.width_meters = state.width_meters;
     if (state.has_custom_world) {
         config.place_x = state.world_x;
         config.place_y = state.world_y;

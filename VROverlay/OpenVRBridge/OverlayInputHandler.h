@@ -18,6 +18,9 @@ struct ControllerPoseSample {
 struct ControllerInputSample {
     bool trigger_pressed = false;
     bool grip_pressed = false;
+    float grip_value = 0.0f;
+    float trigger_value = 0.0f;
+    float joystick_y = 0.0f;
     bool pose_valid = false;
     vr::HmdMatrix34_t pose_matrix{};
     ControllerPoseSample pose{};
@@ -34,6 +37,8 @@ struct DesktopGrabUpdate {
     DesktopGrabAction action = DesktopGrabAction::None;
     uint32_t device_index = vr::k_unTrackedDeviceIndexInvalid;
     vr::HmdMatrix34_t controller_pose{};
+    bool transform_dirty = false;
+    bool width_dirty = false;
 };
 
 [[nodiscard]] ControllerPoseSample ExtractPosition(const vr::TrackedDevicePose_t& pose) noexcept;
@@ -76,7 +81,15 @@ public:
         uint32_t right_device,
         bool skip_left_grab_begin) noexcept;
 
+    [[nodiscard]] static bool GripEngaged(float grip_value, bool was_engaged) noexcept;
+    [[nodiscard]] bool LeftGripEngaged() const noexcept { return left_grip_engaged_; }
+    [[nodiscard]] bool LeftGripWasEngaged() const noexcept { return left_grip_was_pressed_; }
+
 private:
+    [[nodiscard]] static float ApplyStickDeadzone(float value) noexcept;
+
+    bool left_grip_engaged_ = false;
+    bool right_grip_engaged_ = false;
     bool left_grip_was_pressed_ = false;
     bool right_grip_was_pressed_ = false;
 };

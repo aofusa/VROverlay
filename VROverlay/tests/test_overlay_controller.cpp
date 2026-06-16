@@ -1,5 +1,6 @@
 #include "OpenVRBridge/HandAttachTransform.h"
 #include "OpenVRBridge/OverlayController.h"
+#include "OpenVRBridge/OverlayInputHandler.h"
 #include "OpenVRBridge/TransformMath.h"
 
 #include <cmath>
@@ -121,6 +122,32 @@ int test_overlay_controller() {
     failed += expect(
         legacy_controller.State(0).attach_offset_z == 0.0f,
         "legacy hand attach z normalized");
+
+    failed += expect(
+        vro::OverlayInputHandler::GripEngaged(0.40f, false),
+        "grip press threshold");
+    failed += expect(
+        !vro::OverlayInputHandler::GripEngaged(0.20f, false),
+        "grip below press threshold");
+    failed += expect(
+        vro::OverlayInputHandler::GripEngaged(0.30f, true),
+        "grip hysteresis hold");
+    failed += expect(
+        !vro::OverlayInputHandler::GripEngaged(0.10f, true),
+        "grip release threshold");
+
+    controller.MutableState(0).attach = vro::HandAttachMode::RightPalm;
+    controller.MutableState(0).grab_active = true;
+    controller.MutableState(0).world_transform = vro::IdentityTransform();
+    controller.NudgeGrabDepth(0, 0.05f);
+    failed += expect(controller.State(0).world_z > 0.04f, "grab depth nudge");
+
+    const float width_before = controller.State(0).width_meters;
+    auto resize_pose = vro::IdentityTransform();
+    controller.UpdateGrabResize(0, resize_pose, true);
+    vro::TranslateAlongLocalAxis(resize_pose, 2, 0.1f);
+    controller.UpdateGrabResize(0, resize_pose, true);
+    failed += expect(controller.State(0).width_meters > width_before, "grab resize grows");
 
     if (failed == 0) {
         std::printf("PASS: overlay_controller\n");

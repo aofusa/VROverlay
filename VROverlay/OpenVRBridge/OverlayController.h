@@ -16,6 +16,7 @@ struct GrabReleaseContext {
 struct OverlayRuntimeState {
     bool visible = true;
     float opacity = 1.0f;
+    float width_meters = 0.20f;
     HandAttachMode attach = HandAttachMode::RightPalm;
     float attach_offset_x = 0.0f;
     float attach_offset_y = 0.0f;
@@ -31,6 +32,9 @@ struct OverlayRuntimeState {
     bool grab_active = false;
     uint32_t grab_device = vr::k_unTrackedDeviceIndexInvalid;
     vr::HmdMatrix34_t grab_relative{};
+    float grab_depth_offset = 0.0f;
+    bool grab_resize_tracking = false;
+    float grab_resize_last_forward_pos = 0.0f;
 };
 
 class OverlayController {
@@ -50,6 +54,11 @@ public:
         const vr::HmdMatrix34_t& controller_world,
         const vr::HmdMatrix34_t& overlay_world) noexcept;
     void UpdateGrabTransform(size_t index, const vr::HmdMatrix34_t& controller_world) noexcept;
+    void NudgeGrabDepth(size_t index, float delta_meters) noexcept;
+    void UpdateGrabResize(
+        size_t index,
+        const vr::HmdMatrix34_t& controller_world,
+        bool trigger_pressed) noexcept;
     void EndGrab(size_t index, const GrabReleaseContext& release = {}) noexcept;
     void SyncToConfig(size_t index, OverlayConfig& config) const noexcept;
 
