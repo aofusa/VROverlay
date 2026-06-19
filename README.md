@@ -99,4 +99,8 @@ build\tests\VROverlayTests.exe
 
 ## ライセンス
 
-本リポジトリに含まれる OpenVR 等のサードパーティライブラリは、それぞれのライセンスに従います。
+Copyright 2026 aofusa
+
+本プロジェクトは [Apache License 2.0](LICENSE) のもとで公開されています。
+
+本リポジトリに含まれるサードパーティライブラリ（OpenVR、D3D12MemoryAllocator 等）は、それぞれのライセンスに従います。
